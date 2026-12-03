@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 import httpx
-from playwright.sync_api import Page, Request, Route, expect, sync_playwright
+from playwright.sync_api import Locator, Page, Request, Route, expect, sync_playwright
 
 
 def main() -> None:
@@ -523,10 +523,11 @@ def main() -> None:
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.screenshot(path=str(output / f"overview-stacked-{scheme}.png"), full_page=True)
         check_chat_mode(page, output)
+        check_simple_options(page, output)
         assert not errors, errors
         browser.close()
     print(
-        "Browser checks passed: generation, citations, fresh-search follow-up, chat mode, mobile, collapse, XSS, activation, empty/error states, cancellation."
+        "Browser checks passed: generation, citations, fresh-search follow-up, chat mode, mobile, collapse, XSS, activation, empty/error states, cancellation, center alignment, right-to-left."
     )
 
 
@@ -773,6 +774,78 @@ def check_chat_mode(page: Page, output: Path) -> None:
     expect(page.locator("html[data-ai-chat]")).to_have_count(1)
     expect(panel.locator(".ai-follow-up")).to_be_hidden()
     page.get_by_role("button", name="Stop generating", exact=True).click()
+
+
+# The text node's first and last visible characters, as [left, right] pairs.
+ENDS = """element => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode()) && !/\\p{L}/u.test(node.data));
+  const first = node.data.search(/\\S/), last = node.data.trimEnd().length - 1;
+  const box = index => {
+    const range = document.createRange();
+    range.setStart(node, index);
+    range.setEnd(node, index + 1);
+    const rect = range.getBoundingClientRect();
+    return [rect.left, rect.right];
+  };
+  return {text: node.data.trim(), first: box(first), last: box(last)};
+}"""
+
+
+def reads_left_to_right(element: Locator) -> None:
+    """The text's final punctuation is drawn after its first letter, not before it."""
+    ends = element.evaluate(ENDS)
+    assert ends["text"][-1] in ".?", ends
+    assert ends["last"][0] > ends["first"][1], ends
+
+
+def check_simple_options(page: Page, output: Path) -> None:
+    """Simple's Center alignment and right-to-left locales keep the panel's layout."""
+    panel = page.locator(".ai-overview")
+    tab = page.locator("#ai-chat-tab")
+    # From 79.75em, Center alignment sets its own results grid; chat takes the same
+    # centred column, with its source notes in the margin, as without it.
+    page.set_viewport_size({"width": 1600, "height": 900})
+    boxes = {}
+    for center in ["off", "on"]:
+        page.goto(
+            f"http://127.0.0.1:8899/search?q=why+is+the+sky+blue%3F%3F&center_alignment={center}"
+        )
+        expect(
+            page.locator(f"html.center-alignment-{'yes' if center == 'on' else 'no'}")
+        ).to_have_count(1)
+        expect(tab).to_have_attribute("aria-pressed", "true", timeout=20000)
+        expect(panel.locator(".ai-follow-up")).to_be_visible(timeout=20000)
+        span = "el => { const r = el.getBoundingClientRect(); return [r.x, r.width]; }"
+        boxes[center] = [
+            panel.evaluate(span),
+            panel.locator(".ai-sources li p").first.evaluate(span),
+        ]
+    page.screenshot(path=str(output / "overview-chat-center.png"), full_page=True)
+    assert boxes["on"] == boxes["off"], boxes
+    x, width = boxes["on"][0]
+    assert width > 900 and abs(x - (1600 - x - width)) <= 1, boxes
+
+    # A right-to-left locale mirrors the panel, but English text keeps its
+    # punctuation at the end it was written at.
+    page.set_viewport_size({"width": 1280, "height": 1000})
+    page.goto("http://127.0.0.1:8899/search?q=why+is+the+sky+blue%3F&locale=ar")
+    expect(page.locator("html")).to_have_attribute("dir", "rtl")
+    expect(panel.locator(".ai-status")).to_have_text("", timeout=20000)
+    heading = panel.locator("h2").bounding_box()
+    actions = panel.locator(".ai-header-actions").bounding_box()
+    assert heading and actions and heading["x"] > actions["x"], (heading, actions)
+    reads_left_to_right(panel.locator(".ai-answer p").first)
+    panel.locator(".ai-answer a").first.click()
+    reads_left_to_right(panel.locator(".ai-sources li p").first)
+    composer = panel.get_by_role("textbox", name="Ask a follow-up")
+    expect(composer).to_have_css("unicode-bidi", "plaintext")
+    composer.fill("Why is sunset different?")
+    composer.press("Enter")
+    expect(panel.locator(".ai-status")).to_have_text("", timeout=20000)
+    reads_left_to_right(panel.locator(".ai-question"))
+    page.screenshot(path=str(output / "overview-rtl.png"), full_page=True)
 
 
 if __name__ == "__main__":

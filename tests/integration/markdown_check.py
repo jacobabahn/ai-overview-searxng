@@ -227,6 +227,18 @@ def main() -> None:
         page.emulate_media(color_scheme="light")
         page.evaluate("document.documentElement.className = 'theme-dark'")
         expect(string_token).to_have_css("color", "rgb(139, 213, 160)")
+        # Simple's Black style is dark even when the browser prefers light.
+        page.evaluate("document.documentElement.className = 'theme-black'")
+        expect(string_token).to_have_css("color", "rgb(139, 213, 160)")
+        # On a right-to-left page, code still reads left to right, and an English
+        # list keeps its markers beside its text; the panel itself stays mirrored.
+        page.evaluate("document.documentElement.className = 'theme-light'")
+        page.evaluate("document.documentElement.dir = 'rtl'")
+        expect(panel).to_have_css("direction", "rtl")
+        expect(pre).to_have_css("direction", "ltr")
+        expect(answer.locator("ul")).to_have_css("direction", "ltr")
+        page.screenshot(path=str(output / "markdown-1280-rtl.png"), full_page=True)
+        page.evaluate("document.documentElement.removeAttribute('dir')")
         # A code block inside a list item is moved to a new parent on every delta; it
         # must fade in once and then stay visible while later text streams.
         page.evaluate("document.documentElement.className = ''")
