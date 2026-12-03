@@ -51,6 +51,8 @@ function sourceList(sources, repeated = false) {
   domains.textContent = repeated ? "Same as above" : [...new Set(sources.map(s => new URL(s.url).hostname.replace(/^www\./, "")))].slice(0, 2).join(", ");
   summary.append(domains);
   const list = document.createElement("ol");
+  // Numbers sit beside the titles, on the side the sources' own text starts from.
+  list.dir = "auto";
   for (const source of sources) {
     const item = document.createElement("li");
     const link = document.createElement("a");
