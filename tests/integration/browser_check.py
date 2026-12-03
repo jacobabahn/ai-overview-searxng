@@ -839,6 +839,10 @@ def check_simple_options(page: Page, output: Path) -> None:
     reads_left_to_right(panel.locator(".ai-answer p").first)
     panel.locator(".ai-answer a").first.click()
     reads_left_to_right(panel.locator(".ai-sources li p").first)
+    # English sources number from the left, so each number sits beside its title.
+    sources = panel.locator(".ai-sources ol").first
+    expect(sources).to_have_css("direction", "ltr")
+    assert sources.evaluate("el => parseFloat(getComputedStyle(el).paddingLeft)") > 0
     composer = panel.get_by_role("textbox", name="Ask a follow-up")
     expect(composer).to_have_css("unicode-bidi", "plaintext")
     composer.fill("Why is sunset different?")
