@@ -16,8 +16,9 @@ written from the returned snippets by a local model or a hosted provider.
 
 **Early-stage software for personal instances.** Every change is tested with
 SearXNG `2026.9.19-e831fc2a1`, the version the examples pin, and the newest
-SearXNG image is tested weekly, both in the Simple theme, including dark mode
-and mobile layouts; other versions and themes are unverified. Providers are
+SearXNG image is tested weekly, both in the Simple theme, including its Dark and
+Black styles, center alignment, right-to-left layouts and mobile layouts; other
+versions and themes are unverified. Providers are
 tested against recorded responses, not live against every backend and model.
 
 ## Install
