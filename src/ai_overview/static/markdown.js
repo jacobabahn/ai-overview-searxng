@@ -93,10 +93,14 @@ export function renderMarkdown(element, text, sources, renderCitations, {complet
         case "em":
         case "blockquote":
           node = document.createElement({paragraph: "p", heading: "h3", strong: "strong", em: "em", blockquote: "blockquote"}[token.type]);
+          // A quote's rule, like a list's markers, sits on the side its own text
+          // starts from, whatever the page's direction.
+          if (token.type === "blockquote") node.dir = "auto";
           node.append(...render(token.tokens || [], citations));
           break;
         case "list":
           node = document.createElement(token.ordered ? "ol" : "ul");
+          node.dir = "auto";
           if (token.ordered) node.start = token.start;
           for (const item of token.items) {
             const li = document.createElement("li");
