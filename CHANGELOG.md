@@ -24,6 +24,18 @@ All notable changes to this project are documented here. The format follows
   clears cookies gets a new per-reader allowance; `instance_per_day` is the cap
   on the bill.
 
+### Fixed
+
+- With Simple's Black style, code blocks use the dark syntax colours even when
+  the browser prefers light.
+- With Simple's Center alignment, chat mode on screens 1276px wide and up takes
+  the same centred column as without it, with sources in the margin, instead of
+  the narrow results column.
+- In right-to-left locales, left-to-right answers, questions, sources and the
+  composer keep their punctuation at the end of the sentence. Code blocks read
+  left to right, and lists and quotes take their side from their own text. The
+  panel's layout still mirrors.
+
 ## [0.1.0] - 2026-11-17
 
 First release. The plugin adds an AI overview to SearXNG: end a search with `?`
