@@ -407,7 +407,8 @@
   .ai-overview .ai-status[data-tone] { color: var(--ai-text) !important; }
 }
 
-/* Scoped syntax colors follow SearXNG's explicit theme or its automatic theme. */
+/* Scoped syntax colors follow SearXNG's explicit theme or its automatic theme.
+   Simple's Black style is dark whatever the browser prefers. */
 .ai-overview .ai-code-block {
   --ai-syntax-keyword: #6f42c1;
   --ai-syntax-string: #116329;
@@ -416,7 +417,7 @@
   --ai-syntax-name: #953800;
   --ai-syntax-removed: #b3261e;
 }
-:root.theme-dark .ai-overview .ai-code-block {
+:root:is(.theme-dark, .theme-black) .ai-overview .ai-code-block {
   --ai-syntax-keyword: #c5a5ff;
   --ai-syntax-string: #8bd5a0;
   --ai-syntax-value: #8cbcff;
@@ -425,7 +426,7 @@
   --ai-syntax-removed: #ffa198;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not(.theme-light):not(.theme-dark) .ai-overview .ai-code-block {
+  :root:not(.theme-light, .theme-dark, .theme-black) .ai-overview .ai-code-block {
     --ai-syntax-keyword: #c5a5ff;
     --ai-syntax-string: #8bd5a0;
     --ai-syntax-value: #8cbcff;
