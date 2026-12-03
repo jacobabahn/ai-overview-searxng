@@ -13,6 +13,12 @@ html[data-ai-chat] #answers > .answer:not(:has(.ai-overview)) { display: none !i
 html[data-ai-chat] #main_results div#results { grid-template: "answers" auto / minmax(0, 1fr); }
 @media screen and (min-width: 50em) {
   html[data-ai-chat] #main_results div#results { margin-inline: 2rem; }
+  /* Simple's Center alignment sets a more specific two-column grid and, from
+     79.75em, centres #results at its content width; chat takes the full row
+     there too, so it lays out as it does without center alignment. */
+  html[data-ai-chat].center-alignment-yes #main_results div#results:not(.only_template_images, .image-detail-open) {
+    grid-template-columns: minmax(0, 1fr); margin-inline: 2rem; align-self: stretch;
+  }
 }
 html[data-ai-chat] #answers {
   box-sizing: border-box; width: 100%; max-inline-size: 50rem;
