@@ -242,21 +242,40 @@ previews six lines (`--ai-preview-lines` in `overview.css`, which `overview.js`
 reads) with its headings, lists, and code intact, fading out where it is cut;
 the disclosure control expands longer answers. Each answer has its own source
 list, and citations open the corresponding source snippet. The header provides
-Stop, Copy, settings, and collapse controls. Settings allow regeneration and,
-when enabled, model selection.
+Stop, Copy, settings, and collapse controls; while the composer is shown, its
+button is the only Stop. Collapsed, the panel shows one line of the first answer
+as plain prose, without Markdown marks, citation numbers, or code. Settings allow
+regeneration and, when enabled, model selection.
+
+Tints, chips, and code blocks derive from the surface the panel sits on: Simple's
+answer card (`--color-answer-background`), or the page in wide chat mode, where the
+card steps aside. In dark styles the settings sheet sits a step lighter than the
+card, with a light top edge, since a shadow does not show on a dark page.
 
 Feedback sits where the reader is looking. Copy confirms on its own button. A
 failure is marked in the status line, with Retry under it; stopping uses the
 same place without the error mark. When part of an answer was written, both sit
 under that text. Sources stay hidden until their answer has text.
 
-Motion is limited to opacity, transform, and color. Streamed text fades in:
+Motion is limited to opacity, transform, and color, plus height for the two
+disclosures. Streamed text fades in:
 each delta re-renders the answer, so `overview.js` tracks the latest arrivals by
 their offset in the rendered text and re-wraps them with the fade already under
-way. The mark beside the title turns while an answer is on its way. The settings
-sheet, opened sources, new turns, the composer, and chat suggestions ease in.
-Under `prefers-reduced-motion: reduce` every animation and transition in the
-panel is off and streamed text is not wrapped.
+way. The mark beside the title turns at a steady rate and breathes while an
+answer is on its way; when it stops, it finishes its breath and quarter turn
+instead of snapping to rest. The settings sheet grows from its toggle; opened
+sources, new turns, the composer, and chat suggestions ease in. Show full answer
+and the header's collapse control both animate the height (260 ms on
+`--ai-ease`), restarting from the current height when reversed. A clicked
+citation flashes its source briefly; keyboard focus draws an outline instead.
+Under `prefers-reduced-motion: reduce` movement, scaling, height changes, the
+turning mark, and the status sweep are off, streamed text is not wrapped, and
+the sheet and arriving content use short opacity fades.
+
+Text buttons, the Sources summary, and citation chips answer the press, not only
+the release; on touch screens chips have a larger hit area than their drawn
+shape. In forced-colors mode the icons drawn as masks (the Sources and model
+chevrons, the error and limit marks) are painted in the text color.
 
 The follow-up composer appears once the whole conversation is visible: after
 expansion, or immediately when the first answer fits its preview. It is hidden
