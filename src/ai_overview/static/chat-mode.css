@@ -34,6 +34,9 @@ html[data-ai-chat] #answers:has(.ai-overview) > .answer + .answer { margin-block
 }
 .ai-overview[data-chat="true"] .ai-collapse,
 .ai-overview[data-chat="true"] .ai-more-row { display: none; }
+/* With Collapse hidden, the settings toggle is the last header button. */
+.ai-overview[data-chat="true"] .ai-options { transform-origin: calc(100% - 22px) 0; }
+.ai-overview[data-chat="true"] .ai-options:dir(rtl) { transform-origin: 22px 0; }
 
 /* The search, echoed as the first question, titles the thread; follow-ups
    continue it at a quieter size, with space rather than rules between turns. */
@@ -78,6 +81,9 @@ html[data-ai-chat] #answers:has(.ai-overview) > .answer + .answer { margin-block
   .ai-overview .ai-chat-suggestions li:nth-child(2) { animation-delay: 60ms; }
   .ai-overview .ai-chat-suggestions li:nth-child(3) { animation-delay: 120ms; }
 }
+@media (prefers-reduced-motion: reduce) {
+  .ai-overview .ai-chat-suggestions li { animation: ai-fade 150ms ease-out both; }
+}
 
 /* Narrow screens keep sources folded under each answer, as outside chat mode. */
 @media screen and (max-width: 63.99rem) {
@@ -115,6 +121,8 @@ html[data-ai-chat] #answers:has(.ai-overview) > .answer + .answer { margin-block
     max-inline-size: 68rem; background: transparent; padding: 0;
   }
   .ai-overview[data-chat="true"] {
+    /* The card steps aside here, so the panel sits on the page itself. */
+    --ai-surface: var(--color-base-background, var(--ai-bg));
     --ai-chat-surface: var(--color-base-background, var(--ai-bg));
     --ai-chat-question: 1.625rem;
     --ai-chat-follow-up: 1.25rem;

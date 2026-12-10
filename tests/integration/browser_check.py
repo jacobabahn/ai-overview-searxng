@@ -8,6 +8,12 @@ from pathlib import Path
 import httpx
 from playwright.sync_api import Locator, Page, Request, Route, expect, sync_playwright
 
+# An answer is being written: the header's Stop, or the composer's while it is shown.
+STOPPABLE = (
+    "!document.querySelector('.ai-stop').hidden"
+    " || document.querySelector('.ai-follow-up').dataset.busy === 'true'"
+)
+
 
 def main() -> None:
     output = Path("artifacts")
@@ -139,9 +145,26 @@ def main() -> None:
             "Answering with glm-5.2, thinking off."
         )
         page.screenshot(path=str(output / "overview-desktop.png"), full_page=True)
-        panel.get_by_role("button", name="Collapse overview").click()
+        # Collapsing glides like Show full answer: the panel's height eases down with
+        # the content clipped inside it, and the content is hidden once it is shut.
+        folding = panel.evaluate("""async panel => {
+          const before = panel.getBoundingClientRect().height;
+          panel.querySelector('.ai-collapse').click();
+          const animation = panel.getAnimations().find(a => a.effect.getKeyframes()[0].height);
+          animation.pause();
+          animation.currentTime = 130;
+          const middle = panel.getBoundingClientRect().height;
+          const contentShown = !panel.querySelector('.ai-content').hidden;
+          animation.finish();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return {before, middle, after: panel.getBoundingClientRect().height, contentShown};
+        }""")
+        assert folding["before"] > folding["middle"] > folding["after"], folding
+        assert folding["contentShown"], folding
         expect(panel.locator(".ai-content")).to_be_hidden()
         expect(panel.locator(".ai-collapsed-preview")).to_contain_text("sky")
+        # The preview is prose, without the answer's citation numbers.
+        expect(panel.locator(".ai-collapsed-preview")).not_to_contain_text("[")
         panel.get_by_role("button", name="Summary settings").click()
         expect(panel.locator(".ai-content")).to_be_hidden()
         page.keyboard.press("Escape")
@@ -155,6 +178,11 @@ def main() -> None:
         page.screenshot(path=str(output / "overview-dark.png"), full_page=True)
         page.emulate_media(color_scheme="light")
         panel.get_by_role("button", name="Summary settings").click()
+        # On a phone the sheet spans the panel rather than leaving a sliver beside it.
+        expect(panel.locator(".ai-options")).to_have_css("opacity", "1")
+        sheet = panel.locator(".ai-options").bounding_box()
+        box = panel.bounding_box()
+        assert sheet and box and abs(sheet["width"] - box["width"]) < 1, (sheet, box)
         page.screenshot(path=str(output / "overview-settings-mobile.png"), full_page=True)
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         page.keyboard.press("Escape")
@@ -229,19 +257,24 @@ def main() -> None:
         assert page.locator(".ai-answer .ai-fresh").count() > 0
         assert (
             page.locator(".ai-sparkle").evaluate("el => getComputedStyle(el).animationName")
-            == "ai-sparkle-turn"
+            == "ai-sparkle-turn, ai-sparkle-breathe"
         )
         page.get_by_role("button", name="Stop generating", exact=True).click()
+        # Stopped, the mark finishes its breath and quarter turn rather than snapping.
+        page.wait_for_function(
+            "document.querySelector('.ai-sparkle').hasAttribute('data-settling')", polling="raf"
+        )
+        settling = page.locator(".ai-sparkle").evaluate(
+            "el => el.getAnimations().map(a => [a.animationName, a.effect.getTiming().iterations])"
+        )
+        assert settling and all(count != float("inf") for _, count in settling), settling
         expect(page.locator(".ai-status")).to_have_text("Stopped. This answer is incomplete.")
         expect(page.get_by_role("button", name="Retry")).to_be_visible()
         # Stopping is not an error; what happened sits under the partial answer, once.
         expect(page.locator(".ai-turns > article .ai-answer + .ai-status")).to_be_visible()
         expect(page.locator(".ai-status")).to_have_attribute("data-tone", "stopped")
         expect(page.locator(".ai-turns > article .ai-retry")).to_be_visible()
-        assert (
-            page.locator(".ai-sparkle").evaluate("el => getComputedStyle(el).animationName")
-            == "none"
-        )
+        expect(page.locator(".ai-sparkle")).to_have_css("animation-name", "none", timeout=3000)
         # Selection and its restart reserve one operation, even if Retry is dispatched
         # programmatically while the selection response is delayed.
         pending_selection: list[Route] = []
@@ -266,7 +299,7 @@ def main() -> None:
         )
         expect(panel).to_have_attribute("data-loading", "true")
         # Flush browser tasks before inspecting the routed generation request.
-        page.wait_for_function("document.querySelector('.ai-stop').hidden === false")
+        page.wait_for_function(STOPPABLE)
         assert len(pending_generation) == 1
         generation = pending_generation.pop()
         assert generation.request.post_data_json == {"token": "selected-search", "client": client}
@@ -283,10 +316,14 @@ def main() -> None:
         with page.expect_request(lambda request: request.url.endswith("/stream")):
             panel.get_by_role("textbox", name="Ask a follow-up").fill("Why?")
             panel.get_by_role("button", name="Ask", exact=True).click()
-        # While the follow-up streams, the composer's button stops it.
+        # While the follow-up streams, the composer's button stops it, and it is the
+        # only Stop: the header's slot stays quiet.
         expect(
             panel.locator(".ai-follow-up").get_by_role("button", name="Stop generating")
         ).to_be_visible()
+        expect(panel.get_by_role("button", name="Stop generating")).to_have_count(1)
+        expect(panel.locator(".ai-header-actions .ai-stop")).to_be_hidden()
+        expect(panel.locator(".ai-copy")).to_be_disabled()
         assert len(pending_generation) == 1
         followup = pending_generation.pop()
         assert followup.request.post_data_json == {
@@ -316,7 +353,7 @@ def main() -> None:
                 composer = panel.get_by_role("textbox", name="Ask a follow-up")
                 composer.fill(question)
                 composer.press("Enter")
-            page.wait_for_function("document.querySelector('.ai-stop').hidden === false")
+            page.wait_for_function(STOPPABLE)
             return pending_generation.pop()
 
         def sse(*events: tuple[str, object]) -> str:
@@ -345,7 +382,7 @@ def main() -> None:
         expect(failed.locator(".ai-status")).to_have_attribute("data-tone", "error")
         with page.expect_request(lambda request: request.url.endswith("/stream")):
             failed.get_by_role("button", name="Retry").click()
-        page.wait_for_function("document.querySelector('.ai-stop').hidden === false")
+        page.wait_for_function(STOPPABLE)
         pending_generation.pop().fulfill(
             content_type="text/event-stream",
             body=sse(
@@ -436,10 +473,11 @@ def main() -> None:
         panel.get_by_role("button", name="Show less", exact=True).click()
         expect(panel.locator(".ai-follow-up")).to_be_hidden()
         panel.get_by_role("button", name="Summary settings").click()
+        # Reduced motion keeps a short fade, without the scale and slide.
         motion = panel.locator(".ai-options").evaluate(
-            "el => [getComputedStyle(el).animationName, getComputedStyle(el).transitionDuration]"
+            "el => [getComputedStyle(el).transitionProperty, getComputedStyle(el).scale]"
         )
-        assert motion == ["none", "0s"], motion
+        assert motion == ["opacity, display", "none"], motion
         page.keyboard.press("Escape")
         expect(panel.get_by_role("button", name="Summary settings")).to_be_focused()
         # With motion allowed, the sheet eases in from its toggle and out again.

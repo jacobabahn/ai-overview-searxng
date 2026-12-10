@@ -81,6 +81,8 @@ def main() -> None:
         expect(panel).to_have_attribute("data-phase", "waiting")
         panel.get_by_role("button", name="Collapse overview").click()
         expect(panel.locator(".ai-collapsed-preview")).to_contain_text("AI Summary is busy")
+        # The content glides shut before it is hidden.
+        expect(panel.locator(".ai-content")).to_be_hidden()
         panel.get_by_role("button", name="Cancel waiting").click()
         expect(panel).to_have_attribute("data-phase", "idle")
         expect(panel.get_by_role("button", name="Expand overview")).to_be_focused()

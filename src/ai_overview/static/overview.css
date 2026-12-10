@@ -19,8 +19,12 @@
   --ai-link: var(--color-result-link-font, #3050ff);
   --ai-bg: var(--color-base-background, #ffffff);
   --ai-error: var(--color-error, #db3434);
-  --ai-tint: color-mix(in srgb, var(--ai-bg) 92%, var(--ai-link));
-  --ai-tint-strong: color-mix(in srgb, var(--ai-bg) 84%, var(--ai-link));
+  /* The surface the panel sits on: Simple's answer card, or the page without one.
+     Tints derive from it, so they lift off the card rather than sink into it. */
+  --ai-surface: var(--color-answer-background, var(--ai-bg));
+  /* The settings sheet floats above the card: the page colour in light styles,
+     a step lighter than the card in dark ones (shadows vanish on dark). */
+  --ai-sheet: var(--ai-bg);
   /* Lines of the first answer shown before "Show full answer"; overview.js reads it. */
   --ai-preview-lines: 6;
   --ai-line: 1.65;
@@ -33,6 +37,11 @@
   box-sizing: border-box;
   margin-block: 0 0.5rem;
   padding-block: 0;
+}
+.ai-overview,
+.ai-overview .ai-options {
+  --ai-tint: color-mix(in srgb, var(--ai-surface) 92%, var(--ai-link));
+  --ai-tint-strong: color-mix(in srgb, var(--ai-surface) 84%, var(--ai-link));
 }
 .ai-overview :is(.ai-content, .ai-collapsed-preview) { margin-inline: 0.5rem; }
 .ai-overview .ai-content { padding-block-start: 0.25rem; }
@@ -54,15 +63,12 @@
 /* The mark is the panel's one accent and its activity light: it turns while an
    answer is on its way and rests when the panel is idle. */
 .ai-overview .ai-sparkle { display: inline-block; color: var(--ai-link); font-size: 1.15em; line-height: 1; }
-.ai-overview:is([data-phase="starting"], [data-phase="streaming"], [data-phase="selecting"]) .ai-sparkle {
-  animation: ai-sparkle-turn 1.6s var(--ai-ease) infinite;
-}
 .ai-overview[data-phase="waiting"] .ai-sparkle { opacity: 0.45; }
-@keyframes ai-sparkle-turn {
-  0% { transform: rotate(0) scale(1); opacity: 1; }
-  50% { transform: rotate(90deg) scale(0.72); opacity: 0.55; }
-  100% { transform: rotate(180deg) scale(1); opacity: 1; }
-}
+/* The turn is steady and the breath eases, so the mark reads as working rather than
+   ticking. The four-pointed mark looks the same every quarter turn, so the turn
+   loops seamlessly and can come to rest at any quarter (overview.js settles it). */
+@keyframes ai-sparkle-turn { to { rotate: 180deg; } }
+@keyframes ai-sparkle-breathe { 50% { scale: 0.8; opacity: 0.6; } }
 
 .ai-overview button {
   font: inherit; font-size: 0.875rem; color: var(--ai-link);
@@ -90,6 +96,8 @@
 .ai-overview .ai-options-toggle[aria-expanded="true"]::before { opacity: 1; scale: 1; }
 .ai-overview .ai-options-toggle[aria-expanded="true"] { color: var(--ai-link); }
 .ai-overview :is(.ai-header-actions button, .ai-settings-close):enabled:active > svg { scale: 0.88; }
+/* Text buttons answer the press, not only the release. */
+.ai-overview :is(.ai-actions button, .ai-settings-footer > button, .ai-more, .ai-chat-suggestions button, .ai-chat-more):enabled:active { scale: 0.97; }
 .ai-overview :is(.ai-header-actions button, .ai-settings-close):focus-visible { outline-offset: -4px; border-radius: 0.75rem; }
 .ai-overview .ai-generation-action { display: grid; }
 .ai-overview .ai-generation-action button { grid-area: 1 / 1; }
@@ -112,9 +120,16 @@
   box-sizing: border-box; width: 22rem; max-width: 100%;
   max-height: min(34rem, calc(100dvh - 4rem)); overflow-y: auto;
   padding: 1rem 1rem 0.875rem; color: var(--ai-text); font-size: 0.875rem; line-height: 1.5;
-  background: var(--ai-bg); border: 1px solid var(--ai-border); border-radius: 0.75rem;
+  --ai-surface: var(--ai-sheet);
+  background: var(--ai-surface); border: 1px solid var(--ai-border); border-radius: 0.75rem;
   box-shadow: 0 1px 2px #0000000f, 0 12px 32px -8px #00000033;
-  transform-origin: calc(100% - 3.5rem) 0;
+  /* Grows from the centre of its toggle: the middle of three 44px header buttons. */
+  transform-origin: calc(100% - 66px) 0;
+}
+.ai-overview .ai-options:dir(rtl) { transform-origin: 66px 0; }
+/* Phones: the sheet spans the panel instead of leaving a sliver of clipped text. */
+@media (max-width: 30rem) {
+  .ai-overview .ai-options { inset-inline: 0; width: auto; }
 }
 .ai-overview .ai-options:focus { outline: none; }
 .ai-overview .ai-options :is(button, input, select):focus-visible { outline-offset: 1px; }
@@ -184,7 +199,12 @@
   text-decoration: none; text-align: center; min-width: 1.4em;
   margin-inline: 0.15em; padding-inline: 0.25em; line-height: 1.5;
 }
-.ai-overview .ai-answer a[data-source-id]:hover { color: var(--ai-bg); background: var(--ai-link); }
+.ai-overview .ai-answer a[data-source-id] { position: relative; }
+.ai-overview .ai-answer a[data-source-id]:is(:hover, :active) { color: var(--ai-bg); background: var(--ai-link); }
+/* On touch screens a chip's tap target reaches past its small drawn shape. */
+@media (pointer: coarse) {
+  .ai-overview .ai-answer a[data-source-id]::after { content: ""; position: absolute; inset: -12px -4px; }
+}
 .ai-overview .ai-question {
   /* Each follow-up opens a new turn in the same column as its answer. */
   font: inherit; font-weight: 650; line-height: 1.5;
@@ -212,9 +232,12 @@
 .ai-overview:not([data-chat="true"]) .ai-turns > article:has(> .ai-answer:empty) > .ai-sources { display: none; }
 .ai-overview .ai-sources summary {
   display: flex; align-items: center; gap: 0.5rem; width: fit-content; max-width: 100%; box-sizing: border-box;
-  min-height: 2.75rem; list-style: none; cursor: pointer; color: var(--ai-text); font-weight: 600; line-height: 1.4;
+  min-height: 44px; list-style: none; cursor: pointer; color: var(--ai-text); font-weight: 600; line-height: 1.4;
   white-space: nowrap; border-radius: 0.5rem;
+  /* Room for the pressed surface, without moving the text. */
+  margin-inline: -0.5rem; padding-inline: 0.5rem;
 }
+.ai-overview .ai-sources summary:active { background: var(--ai-tint-strong); }
 .ai-overview .ai-sources summary::-webkit-details-marker { display: none; }
 .ai-overview .ai-sources summary::before {
   content: ""; flex: none; width: 0.875rem; height: 0.875rem; background: var(--ai-muted);
@@ -234,7 +257,10 @@
 .ai-overview .ai-sources small { display: block; color: var(--ai-muted); font-size: 0.75rem; margin-block-start: 0.15rem; }
 .ai-overview .ai-sources li p { color: var(--ai-muted); line-height: 1.55; margin-block: 0.3rem 0; }
 .ai-overview .ai-sources li p:empty { display: none; }
-.ai-overview .ai-sources li:focus { outline: 2px solid var(--ai-link); outline-offset: 4px; }
+/* A followed citation lands on its source. From the keyboard that is a focus ring;
+   from a click, a flash that fades, so it does not read as a lasting selection. */
+.ai-overview .ai-sources li:focus { outline: none; }
+.ai-overview .ai-sources li:focus-visible { outline: 2px solid var(--ai-link); outline-offset: 4px; }
 
 /* The composer is the next search: a follow-up may search again, so it wears the
    host's search box (surface, radius, shadow). */
@@ -309,7 +335,7 @@
   box-sizing: border-box; display: block; max-width: 100%; width: 100%; min-height: 44px; height: auto;
   /* The host theme sets select padding with !important. */
   margin: 0; padding: 0.6rem 2.5rem 0.6rem 0.75rem !important; font: inherit; appearance: none;
-  color: var(--ai-text); background: var(--ai-bg); text-overflow: ellipsis;
+  color: var(--ai-text); background: var(--ai-surface); text-overflow: ellipsis;
   border: 1px solid var(--ai-border); border-radius: var(--ai-control-radius);
 }
 .ai-overview .ai-model-settings select:enabled { cursor: pointer; }
@@ -324,7 +350,7 @@
 .ai-overview .ai-thinking {
   display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.125rem;
   box-sizing: border-box; width: 100%; padding: 0.1875rem;
-  background: color-mix(in srgb, var(--ai-bg) 94%, var(--ai-text)); border-radius: var(--ai-control-radius);
+  background: color-mix(in srgb, var(--ai-surface) 94%, var(--ai-text)); border-radius: var(--ai-control-radius);
 }
 .ai-overview .ai-thinking label {
   position: relative; display: grid; place-items: center; min-width: 0; min-height: 2.125rem;
@@ -334,7 +360,7 @@
 .ai-overview .ai-thinking input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .ai-overview .ai-thinking label:hover { color: var(--ai-text); }
 .ai-overview .ai-thinking label:has(input:checked) {
-  color: var(--ai-text); font-weight: 600; background: var(--ai-bg);
+  color: var(--ai-text); font-weight: 600; background: color-mix(in srgb, var(--ai-surface) 88%, #fff);
   box-shadow: 0 1px 2px #0000001f, 0 0 0 1px color-mix(in srgb, var(--ai-text) 10%, transparent);
 }
 .ai-overview .ai-thinking label:has(input:focus-visible) { outline: 2px solid var(--ai-link); outline-offset: 1px; }
@@ -387,7 +413,12 @@
   .ai-overview .ai-model-settings select,
   .ai-overview .ai-thinking label,
   .ai-overview .ai-answer a[data-source-id],
-  .ai-overview .ai-sources li { transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out, scale 120ms ease-out; }
+  .ai-overview .ai-sources :is(summary, li) { transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out, scale 120ms ease-out; }
+  .ai-overview:is([data-phase="starting"], [data-phase="streaming"], [data-phase="selecting"]) .ai-sparkle,
+  .ai-overview .ai-sparkle[data-settling] {
+    animation: ai-sparkle-turn 2.4s linear infinite, ai-sparkle-breathe 1.2s ease-in-out infinite;
+  }
+  .ai-overview .ai-sources li:focus:not(:focus-visible) { animation: ai-cite-flash 1200ms ease-out; }
   .ai-overview :is(.ai-header-actions button, .ai-settings-close)::before { transition: opacity 120ms ease-out, scale 160ms var(--ai-ease); }
   .ai-overview button > svg { transition: opacity 140ms ease-out, scale 180ms var(--ai-ease), rotate 220ms var(--ai-ease); }
   .ai-overview .ai-sources summary::before { transition: rotate 180ms var(--ai-ease), background-color 120ms ease-out; }
@@ -410,10 +441,57 @@
   .ai-overview .ai-sources[open] > :not(summary) { animation: ai-settle 220ms var(--ai-ease) both; }
 }
 @keyframes ai-settle { from { opacity: 0; translate: 0 6px; } }
+/* Holds the source's tint, then fades back to whatever it rests on. */
+@keyframes ai-cite-flash {
+  0%, 30% { background-color: var(--ai-tint-strong); box-shadow: 0 0 0 0.25rem var(--ai-tint-strong); }
+}
+/* Reduced motion keeps short opacity fades, which help to follow a change, and
+   drops movement, scaling, the turning mark and the shimmering status line. */
 @media (prefers-reduced-motion: reduce) {
-  .ai-overview *, .ai-overview *::before, .ai-overview *::after { animation: none !important; transition: none !important; }
-  .ai-overview .ai-status { color: var(--ai-muted) !important; background: none !important; }
-  .ai-overview .ai-status[data-tone] { color: var(--ai-text) !important; }
+  .ai-overview button,
+  .ai-overview .ai-model-settings select,
+  .ai-overview .ai-thinking label,
+  .ai-overview .ai-answer a[data-source-id],
+  .ai-overview .ai-sources :is(summary, li) { transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; }
+  .ai-overview button > svg { transition: opacity 140ms ease-out; }
+  .ai-overview .ai-options { transition: opacity 150ms ease-out, display 150ms allow-discrete; }
+  .ai-overview .ai-options[hidden] { opacity: 0; pointer-events: none; }
+  @starting-style {
+    .ai-overview .ai-options:not([hidden]) { opacity: 0; }
+  }
+  .ai-overview .ai-content,
+  .ai-overview .ai-collapsed-preview,
+  .ai-overview .ai-follow-up,
+  .ai-overview .ai-actions button,
+  .ai-overview .ai-status[data-tone],
+  .ai-overview .ai-turns > article + article,
+  .ai-overview .ai-sources[open] > :not(summary) { animation: ai-fade 150ms ease-out both; }
+  .ai-overview .ai-sources li:focus:not(:focus-visible) { background-color: var(--ai-tint); }
+  .ai-overview .ai-status { color: var(--ai-muted); background: none; }
+  .ai-overview .ai-status[data-tone] { color: var(--ai-text); }
+}
+@keyframes ai-fade { from { opacity: 0; } }
+
+/* Forced colours drop backgrounds, which would erase icons drawn as a masked
+   background: paint them in the text colour instead. */
+@media (forced-colors: active) {
+  .ai-overview :is(.ai-sources summary, .ai-sources summary:hover)::before,
+  .ai-overview .ai-select::after,
+  .ai-overview .ai-status[data-tone]::before { forced-color-adjust: none; background: CanvasText; }
+}
+
+/* Dark styles raise the sheet a step above the card, with a light top edge in
+   place of a shadow that a dark page would swallow. Same theme selectors as the
+   syntax colours below. */
+:root:is(.theme-dark, .theme-black) .ai-overview { --ai-sheet: color-mix(in srgb, var(--ai-surface) 92%, #fff); }
+:root:is(.theme-dark, .theme-black) .ai-overview .ai-options {
+  border-color: #ffffff1f; box-shadow: inset 0 1px 0 #ffffff14, 0 16px 40px -12px #000000b3;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.theme-light, .theme-dark, .theme-black) .ai-overview { --ai-sheet: color-mix(in srgb, var(--ai-surface) 92%, #fff); }
+  :root:not(.theme-light, .theme-dark, .theme-black) .ai-overview .ai-options {
+    border-color: #ffffff1f; box-shadow: inset 0 1px 0 #ffffff14, 0 16px 40px -12px #000000b3;
+  }
 }
 
 /* Scoped syntax colors follow SearXNG's explicit theme or its automatic theme.

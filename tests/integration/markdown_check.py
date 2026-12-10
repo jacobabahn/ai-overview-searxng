@@ -107,6 +107,15 @@ def main() -> None:
         )
         expect(panel.locator(".ai-stop")).to_be_hidden()
         expect(answer.locator("a[data-source-id]")).to_have_count(2)
+        # Collapsed, the panel's one line is the answer as prose: no Markdown marks,
+        # citation numbers or code.
+        panel.get_by_role("button", name="Collapse overview").click()
+        expect(panel.locator(".ai-collapsed-preview")).to_have_text(
+            "Example Use items[1] to read the second item. Create a list Read an item "
+            "That prints the second item."
+        )
+        panel.get_by_role("button", name="Expand overview").click()
+        expect(block).to_be_visible()
         assert pre.evaluate("el => el.parentElement === window.originalCodeBlock")
         block.get_by_role("button", name="Copy code").click()
         assert page.evaluate("navigator.clipboard.readText()") == code
