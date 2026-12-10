@@ -410,12 +410,16 @@
   .ai-overview .ai-model-settings select,
   .ai-overview .ai-thinking label,
   .ai-overview .ai-answer a[data-source-id],
-  .ai-overview .ai-sources :is(summary, li) { transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out, scale 120ms ease-out; }
+  .ai-overview .ai-sources :is(summary, li) { transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out, scale 160ms var(--ai-ease); }
   .ai-overview:is([data-phase="starting"], [data-phase="streaming"], [data-phase="selecting"]) .ai-sparkle,
   .ai-overview .ai-sparkle[data-settling] {
-    animation: ai-sparkle-turn 2.4s linear infinite, ai-sparkle-breathe 1.2s ease-in-out infinite;
+    /* A status light, not a transition: constant motion, so the turn is linear and
+       the breath uses easeInOutSine, the curve of a steady oscillation. */
+    animation: ai-sparkle-turn 2.4s linear infinite, ai-sparkle-breathe 1.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
   }
-  .ai-overview .ai-sources li:focus:not(:focus-visible) { animation: ai-cite-flash 1200ms ease-out; }
+  /* The flash is read after the jump, not waited on, so it can outlast a UI
+     transition: held for a beat, then it decays on the panel's ease-out. */
+  .ai-overview .ai-sources li:focus:not(:focus-visible) { animation: ai-cite-flash 1200ms var(--ai-ease); }
   .ai-overview:is([data-phase="starting"], [data-phase="streaming"], [data-phase="selecting"]) .ai-status {
     width: fit-content; color: transparent;
     background: linear-gradient(90deg, var(--ai-muted) 0 35%, var(--ai-text) 50%, var(--ai-muted) 65% 100%) 0 0 / 300% 100%;
