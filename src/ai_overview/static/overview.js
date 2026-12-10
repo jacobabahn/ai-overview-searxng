@@ -445,9 +445,12 @@ function mount(panel) {
     });
   }
   // The header chevron folds the panel to one line. A click glides like Show full
-  // answer: the panel's height follows, clipping the content as it goes, and the
-  // content is hidden only once it is out of sight. Other callers (chat mode,
-  // restarts) fold or unfold at once.
+  // answer: the panel's height follows, clipping the content as it goes, while the
+  // content fades out under the preview line fading in at its final place, so the
+  // fold is done when the height is. The content is hidden once it is out of sight.
+  // Other callers (chat mode, restarts) fold or unfold at once.
+  const HANDOFF = ["position", "left", "top", "width", "margin"];
+  let contentFade = null;
   function showFolded(value) {
     content.hidden = value;
     preview.hidden = !value;
@@ -455,10 +458,18 @@ function mount(panel) {
   function finishFolding() {
     folding?.finish();
   }
+  function endHandoff() {
+    contentFade?.cancel();
+    contentFade = null;
+    HANDOFF.forEach(property => preview.style.removeProperty(property));
+  }
   function fold(value, animate = false) {
     const from = panel.getBoundingClientRect().height;
+    // A reversed fold carries on from the content's current fade.
+    const contentOpacity = contentFade ? Number(getComputedStyle(content).opacity) : 1;
     folding?.cancel();
     folding = null;
+    endHandoff();
     folded = value;
     collapse.setAttribute("aria-expanded", String(!folded));
     collapse.setAttribute("aria-label", folded ? "Expand overview" : "Collapse overview");
@@ -467,18 +478,29 @@ function mount(panel) {
     const gliding = animate && !reducedMotion.matches;
     let to;
     if (folded && gliding && !content.hidden) {
-      // Folding keeps the content on screen while the panel closes over it. Its
-      // folded height is measured with the content out of flow: hiding it, even for
-      // a moment, would restart its entrance fade.
+      // Measure the folded panel with the content out of flow: hiding it, even for a
+      // moment, would restart its entrance fade. The preview's place is measured too.
       content.style.position = "absolute";
+      // Its entrance would offset the measured place; it starts once placed.
+      preview.style.animation = "none";
       preview.hidden = false;
       to = panel.getBoundingClientRect().height;
-      preview.hidden = true;
+      const box = panel.getBoundingClientRect();
+      const spot = preview.getBoundingClientRect();
+      const place = {left: spot.left - box.left - panel.clientLeft, top: spot.top - box.top - panel.clientTop, width: spot.width};
       content.style.position = "";
+      preview.style.removeProperty("animation");
+      // The preview takes its place over the content's first line while the content
+      // fades out beneath it.
+      Object.assign(preview.style, {position: "absolute", margin: "0", left: `${place.left}px`, top: `${place.top}px`, width: `${place.width}px`});
+      contentFade = content.animate([{opacity: contentOpacity}, {opacity: 0}], {duration: 120, easing: "ease-out", fill: "forwards"});
     } else {
       showFolded(folded);
       if (!folded) updateDisclosure();
       to = panel.getBoundingClientRect().height;
+      if (gliding && contentOpacity < 1) {
+        contentFade = content.animate([{opacity: contentOpacity}, {opacity: 1}], {duration: 120, easing: "ease-out"});
+      }
     }
     if (gliding && Math.abs(to - from) > 1) {
       const animation = folding = panel.animate([
@@ -488,10 +510,12 @@ function mount(panel) {
       animation.onfinish = () => {
         if (folding !== animation) return;
         folding = null;
+        if (folded) endHandoff();
         showFolded(folded);
         updateControls(conversation.state);
       };
     } else {
+      endHandoff();
       showFolded(folded);
     }
     updateControls(conversation.state);
