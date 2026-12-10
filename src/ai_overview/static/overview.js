@@ -464,12 +464,23 @@ function mount(panel) {
     collapse.setAttribute("aria-label", folded ? "Expand overview" : "Collapse overview");
     collapse.title = folded ? "Expand overview" : "Collapse overview";
     preview.textContent = previewText(turns.querySelector(".ai-answer")) || status.textContent;
-    showFolded(folded);
-    if (!folded) updateDisclosure();
-    const to = panel.getBoundingClientRect().height;
-    if (animate && !reducedMotion.matches && Math.abs(to - from) > 1) {
-      // Folding keeps the content on screen while the panel closes over it.
-      if (folded) showFolded(false);
+    const gliding = animate && !reducedMotion.matches;
+    let to;
+    if (folded && gliding && !content.hidden) {
+      // Folding keeps the content on screen while the panel closes over it. Its
+      // folded height is measured with the content out of flow: hiding it, even for
+      // a moment, would restart its entrance fade.
+      content.style.position = "absolute";
+      preview.hidden = false;
+      to = panel.getBoundingClientRect().height;
+      preview.hidden = true;
+      content.style.position = "";
+    } else {
+      showFolded(folded);
+      if (!folded) updateDisclosure();
+      to = panel.getBoundingClientRect().height;
+    }
+    if (gliding && Math.abs(to - from) > 1) {
       const animation = folding = panel.animate([
         {height: `${from}px`, overflow: "clip"},
         {height: `${to}px`, overflow: "clip"},
@@ -480,6 +491,8 @@ function mount(panel) {
         showFolded(folded);
         updateControls(conversation.state);
       };
+    } else {
+      showFolded(folded);
     }
     updateControls(conversation.state);
   }

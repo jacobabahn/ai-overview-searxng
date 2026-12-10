@@ -96,6 +96,8 @@
 .ai-overview .ai-options-toggle[aria-expanded="true"]::before { opacity: 1; scale: 1; }
 .ai-overview .ai-options-toggle[aria-expanded="true"] { color: var(--ai-link); }
 .ai-overview :is(.ai-header-actions button, .ai-settings-close):enabled:active > svg { scale: 0.88; }
+/* The panel draws its own press states, so the browser's tap flash would only cover them. */
+.ai-overview :is(button, summary, a, label) { -webkit-tap-highlight-color: transparent; }
 /* Text buttons answer the press, not only the release. */
 .ai-overview :is(.ai-actions button, .ai-settings-footer > button, .ai-more, .ai-chat-suggestions button, .ai-chat-more):enabled:active { scale: 0.97; }
 .ai-overview :is(.ai-header-actions button, .ai-settings-close):focus-visible { outline-offset: -4px; border-radius: 0.75rem; }
@@ -161,13 +163,8 @@
 /* Status: one line that says what the panel is doing, or what went wrong. */
 .ai-overview .ai-status { color: var(--ai-muted); font-size: 0.9375rem; line-height: 1.5; margin-block: 0.5rem 0.75rem; }
 .ai-overview .ai-status:empty { display: none; }
-/* A light sweep shows pending work without animating the answer text itself. */
-.ai-overview:is([data-phase="starting"], [data-phase="streaming"], [data-phase="selecting"]) .ai-status {
-  width: fit-content; color: transparent;
-  background: linear-gradient(90deg, var(--ai-muted) 0 35%, var(--ai-text) 50%, var(--ai-muted) 65% 100%) 0 0 / 300% 100%;
-  -webkit-background-clip: text; background-clip: text;
-  animation: ai-status-sweep 1.8s linear infinite;
-}
+/* A light sweep shows pending work without animating the answer text itself
+   (with motion allowed; see Motion below). */
 @keyframes ai-status-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
 /* A failure reads as one: marked, in body colour, with its way out right below. */
 .ai-overview .ai-status[data-tone] { color: var(--ai-text); }
@@ -419,6 +416,12 @@
     animation: ai-sparkle-turn 2.4s linear infinite, ai-sparkle-breathe 1.2s ease-in-out infinite;
   }
   .ai-overview .ai-sources li:focus:not(:focus-visible) { animation: ai-cite-flash 1200ms ease-out; }
+  .ai-overview:is([data-phase="starting"], [data-phase="streaming"], [data-phase="selecting"]) .ai-status {
+    width: fit-content; color: transparent;
+    background: linear-gradient(90deg, var(--ai-muted) 0 35%, var(--ai-text) 50%, var(--ai-muted) 65% 100%) 0 0 / 300% 100%;
+    -webkit-background-clip: text; background-clip: text;
+    animation: ai-status-sweep 1.8s linear infinite;
+  }
   .ai-overview :is(.ai-header-actions button, .ai-settings-close)::before { transition: opacity 120ms ease-out, scale 160ms var(--ai-ease); }
   .ai-overview button > svg { transition: opacity 140ms ease-out, scale 180ms var(--ai-ease), rotate 220ms var(--ai-ease); }
   .ai-overview .ai-sources summary::before { transition: rotate 180ms var(--ai-ease), background-color 120ms ease-out; }
@@ -467,8 +470,6 @@
   .ai-overview .ai-turns > article + article,
   .ai-overview .ai-sources[open] > :not(summary) { animation: ai-fade 150ms ease-out both; }
   .ai-overview .ai-sources li:focus:not(:focus-visible) { background-color: var(--ai-tint); }
-  .ai-overview .ai-status { color: var(--ai-muted); background: none; }
-  .ai-overview .ai-status[data-tone] { color: var(--ai-text); }
 }
 @keyframes ai-fade { from { opacity: 0; } }
 

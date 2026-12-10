@@ -24,6 +24,21 @@ All notable changes to this project are documented here. The format follows
   clears cookies gets a new per-reader allowance; `instance_per_day` is the cap
   on the bill.
 
+- The collapsed panel's one line reads as prose: no Markdown marks, citation
+  numbers, or code.
+- In Dark and Black, tints, chips, and code blocks lift off Simple's answer card
+  instead of sinking below it, and the settings sheet sits above the card.
+- Collapsing the panel glides like Show full answer instead of snapping.
+- While a follow-up streams, the composer's button is the only Stop.
+- On phones the settings sheet spans the panel, and it grows from its toggle.
+- The Sources summary is a 44px target, chips have a larger touch area, and text
+  buttons, chips, and the Sources summary answer the press.
+- The activity mark turns steadily and settles when an answer ends.
+- A clicked citation flashes its source instead of leaving an outline; keyboard
+  focus keeps the outline.
+- Reduced motion keeps short fades instead of switching every transition off.
+- Forced-colors mode keeps the Sources and model chevrons and the error icon.
+
 ### Fixed
 
 - With Simple's Black style, code blocks use the dark syntax colours even when
