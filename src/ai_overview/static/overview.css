@@ -98,8 +98,6 @@
 .ai-overview :is(.ai-header-actions button, .ai-settings-close):enabled:active > svg { scale: 0.88; }
 /* The panel draws its own press states, so the browser's tap flash would only cover them. */
 .ai-overview :is(button, summary, a, label) { -webkit-tap-highlight-color: transparent; }
-/* Text buttons answer the press, not only the release. */
-.ai-overview :is(.ai-actions button, .ai-settings-footer > button, .ai-more, .ai-chat-suggestions button, .ai-chat-more):enabled:active { scale: 0.97; }
 .ai-overview :is(.ai-header-actions button, .ai-settings-close):focus-visible { outline-offset: -4px; border-radius: 0.75rem; }
 .ai-overview .ai-generation-action { display: grid; }
 .ai-overview .ai-generation-action button { grid-area: 1 / 1; }
@@ -417,9 +415,8 @@
        the breath uses easeInOutSine, the curve of a steady oscillation. */
     animation: ai-sparkle-turn 2.4s linear infinite, ai-sparkle-breathe 1.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
   }
-  /* The flash is read after the jump, not waited on, so it can outlast a UI
-     transition: held for a beat, then it decays on the panel's ease-out. */
-  .ai-overview .ai-sources li:focus:not(:focus-visible) { animation: ai-cite-flash 1200ms var(--ai-ease); }
+  /* Text buttons answer the press, not only the release. */
+  .ai-overview :is(.ai-actions button, .ai-settings-footer > button, .ai-more, .ai-chat-suggestions button, .ai-chat-more):enabled:active { scale: 0.97; }
   .ai-overview:is([data-phase="starting"], [data-phase="streaming"], [data-phase="selecting"]) .ai-status {
     width: fit-content; color: transparent;
     background: linear-gradient(90deg, var(--ai-muted) 0 35%, var(--ai-text) 50%, var(--ai-muted) 65% 100%) 0 0 / 300% 100%;
@@ -448,7 +445,10 @@
   .ai-overview .ai-sources[open] > :not(summary) { animation: ai-settle 220ms var(--ai-ease) both; }
 }
 @keyframes ai-settle { from { opacity: 0; translate: 0 6px; } }
-/* Holds the source's tint, then fades back to whatever it rests on. */
+/* The flash is read after the jump, not waited on, so it can outlast a UI
+   transition: held for a beat, then it decays on the panel's ease-out to whatever
+   the source rests on. Colour only, so reduced motion keeps it too. */
+.ai-overview .ai-sources li:focus:not(:focus-visible) { animation: ai-cite-flash 1200ms var(--ai-ease); }
 @keyframes ai-cite-flash {
   0%, 30% { background-color: var(--ai-tint-strong); box-shadow: 0 0 0 0.25rem var(--ai-tint-strong); }
 }
@@ -473,7 +473,6 @@
   .ai-overview .ai-status[data-tone],
   .ai-overview .ai-turns > article + article,
   .ai-overview .ai-sources[open] > :not(summary) { animation: ai-fade 150ms ease-out both; }
-  .ai-overview .ai-sources li:focus:not(:focus-visible) { background-color: var(--ai-tint); }
 }
 @keyframes ai-fade { from { opacity: 0; } }
 

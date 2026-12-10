@@ -155,12 +155,14 @@ def main() -> None:
           animation.currentTime = 130;
           const middle = panel.getBoundingClientRect().height;
           const contentShown = !panel.querySelector('.ai-content').hidden;
+          const previewShown = !panel.querySelector('.ai-collapsed-preview').hidden;
           animation.finish();
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          return {before, middle, after: panel.getBoundingClientRect().height, contentShown};
+          return {before, middle, after: panel.getBoundingClientRect().height, contentShown, previewShown};
         }""")
         assert folding["before"] > folding["middle"] > folding["after"], folding
-        assert folding["contentShown"], folding
+        # The preview line comes in while the panel closes, not after it.
+        assert folding["contentShown"] and folding["previewShown"], folding
         expect(panel.locator(".ai-content")).to_be_hidden()
         expect(panel.locator(".ai-collapsed-preview")).to_contain_text("sky")
         # The preview is prose, without the answer's citation numbers.

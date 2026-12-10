@@ -268,9 +268,11 @@ sources, new turns, the composer, and chat suggestions ease in. Show full answer
 and the header's collapse control both animate the height (260 ms on
 `--ai-ease`), restarting from the current height when reversed. A clicked
 citation flashes its source briefly; keyboard focus draws an outline instead.
-Under `prefers-reduced-motion: reduce` movement, scaling, height changes, the
-turning mark, and the status sweep are off, streamed text is not wrapped, and
-the sheet and arriving content use short opacity fades.
+Under `prefers-reduced-motion: reduce` movement, text-button press scaling,
+height changes, the turning mark, and the status sweep are off, streamed text is
+not wrapped, and the sheet and arriving content use short opacity fades. Colour
+changes stay, the citation flash among them; icon buttons keep their instant
+press.
 
 Text buttons, the Sources summary, and citation chips answer the press, not only
 the release; on touch screens chips have a larger hit area than their drawn
