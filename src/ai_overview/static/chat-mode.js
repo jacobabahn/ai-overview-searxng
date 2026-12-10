@@ -13,17 +13,16 @@ const SEND_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5
 const MAX_NOTES = 4;
 const inactive = {update() {}, active: () => false};
 
-// `expand(value)` sets the panel's disclosure; `focusComposer()` moves focus to
+// `expand(value)` sets the panel's disclosure and `foldPanel(value)` its header
+// chevron, which `panelFolded()` reads; `focusComposer()` moves focus to
 // the follow-up composer when it is shown, without scrolling to it. `suggest()`
 // resolves to next questions for the latest answer, `suggestAhead()` starts them
 // while an answer is still being written, and `ask(question)` sends one.
-export function chatMode(panel, {expand, focusComposer, suggest, suggestAhead, ask}) {
+export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, suggest, suggestAhead, ask}) {
   const row = document.getElementById("categories_container");
   // Opt-in: the operator enables chat mode with `chat_mode: true`.
   if (panel.dataset.chatMode !== "true" || !row || document.getElementById("ai-chat-tab")) return inactive;
   const root = document.documentElement;
-  const content = panel.querySelector(".ai-content");
-  const collapse = panel.querySelector(".ai-collapse");
   const turns = panel.querySelector(".ai-turns");
 
   const tab = document.createElement("button");
@@ -221,7 +220,7 @@ export function chatMode(panel, {expand, focusComposer, suggest, suggestAhead, a
       scroll: window.scrollY,
       selected: [...row.querySelectorAll(".selected")],
       expanded: panel.dataset.expanded === "true",
-      collapsed: content.hidden,
+      collapsed: panelFolded(),
       turns: turns.childElementCount,
     };
     if (!fromHistory) {
@@ -239,7 +238,7 @@ export function chatMode(panel, {expand, focusComposer, suggest, suggestAhead, a
       tab.setAttribute("aria-pressed", "true");
       root.dataset.aiChat = "true";
       panel.dataset.chat = "true";
-      if (content.hidden) collapse.click();
+      foldPanel(false);
       expand(true);
       annotate();
       if (canFollowUp && !busy) offerSuggestions();
@@ -265,7 +264,7 @@ export function chatMode(panel, {expand, focusComposer, suggest, suggestAhead, a
       // An unchanged conversation returns to its previous disclosure; new turns stay open.
       const unchanged = turns.childElementCount === previous.turns;
       expand(unchanged ? previous.expanded : true);
-      if (unchanged && previous.collapsed && !content.hidden) collapse.click();
+      if (unchanged && previous.collapsed) foldPanel(true);
       window.scrollTo({top: previous.scroll, behavior: "instant"});
     });
     if (!fromHistory && history.state?.[HISTORY_KEY]) history.back();

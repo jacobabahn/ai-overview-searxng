@@ -122,6 +122,24 @@ function revealer() {
   };
 }
 
+// The collapsed panel's one line: the rendered answer as plain prose, without
+// citation chips or code. Copy still takes the raw Markdown.
+const CHIP = "\uE000";
+export function previewText(answer) {
+  if (!answer) return "";
+  const copy = answer.cloneNode(true);
+  copy.querySelectorAll(".ai-code-block").forEach(node => node.remove());
+  copy.querySelectorAll("a[data-source-id]").forEach(node => node.replaceWith(CHIP));
+  // Blocks run together in textContent; keep a space where one ends.
+  copy.querySelectorAll("p, li, h3, blockquote").forEach(node => node.append(" "));
+  return copy.textContent
+    // A chip's own space goes with it, so "light [1]." reads "light.".
+    .replace(new RegExp(`\\s*${CHIP}+(?=[.,;:!?)\\]]|$)`, "g"), "")
+    .replace(new RegExp(`\\s*${CHIP}+\\s*`, "g"), " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const THINKING_LABELS = {off: "Off", on: "On", low: "Low", medium: "Medium", high: "High"};
 
 function mount(panel) {
@@ -146,6 +164,14 @@ function mount(panel) {
   const copy = panel.querySelector(".ai-copy");
   const copyStatus = panel.querySelector(".ai-copy-status");
   let expanded = false;
+  // Whether the answer has text to copy; while a follow-up streams under the
+  // composer, the header's Stop/Copy slot stays quiet.
+  let copyReady = false;
+  const content = panel.querySelector(".ai-content");
+  // The header chevron's state, and its running height animation.
+  let folded = false;
+  let folding = null;
+  const sparkle = panel.querySelector(".ai-sparkle");
   let copied;
   let disclosureAnimation;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -193,7 +219,10 @@ function mount(panel) {
     cancelDisclosureAnimation();
     updateDisclosure();
   }).observe(panel.querySelector(".ai-overview-header"));
-  reducedMotion.addEventListener("change", cancelDisclosureAnimation);
+  reducedMotion.addEventListener("change", () => {
+    cancelDisclosureAnimation();
+    finishFolding();
+  });
   more.addEventListener("click", () => expand(!expanded, true));
   copy.addEventListener("click", async () => {
     const text = [...turns.querySelectorAll("article")].map(turn => {
@@ -300,6 +329,8 @@ function mount(panel) {
   });
   const chat = chatMode(panel, {
     expand,
+    foldPanel: value => fold(value),
+    panelFolded: () => folded,
     focusComposer: () => { if (!form.hidden) input.focus({preventScroll: true}); },
     suggest: options => conversation.suggest(options),
     suggestAhead: () => conversation.suggestAhead(),
@@ -315,20 +346,13 @@ function mount(panel) {
     const waiting = state.phase === "waiting";
     const cancelHadFocus = document.activeElement === cancelWait ||
       (document.activeElement === stop && stop.getAttribute("aria-label") === "Cancel waiting");
+    settleSparkle(["starting", "streaming", "selecting"].includes(state.phase));
     panel.dataset.phase = state.phase;
-    stop.hidden = state.phase !== "streaming" && !waiting;
     stop.setAttribute("aria-label", waiting ? "Cancel waiting" : "Stop generating");
     stop.title = waiting ? "Cancel waiting" : "Stop generating";
     cancelWait.hidden = !waiting;
     retry.hidden = !state.canRetry;
     retry.disabled = state.busy;
-    if (cancelHadFocus && !waiting) {
-      if (!stop.hidden) stop.focus();
-      else if (!retry.hidden && !retry.disabled) {
-        if (panel.querySelector(".ai-content").hidden) collapse.focus();
-        else retry.focus();
-      }
-    }
     updateSend(state);
     regenerate.disabled = state.busy;
     panel.querySelector(".ai-settings-busy").hidden = !state.busy;
@@ -336,6 +360,18 @@ function mount(panel) {
       ? "Restarting overview…" : waiting ? "Cancel waiting to change models or restart."
         : "Wait for the answer to finish, or stop generating to restart.";
     updateDisclosure();
+    // One Stop: the composer's button owns it while the composer is shown.
+    const composerShown = !form.hidden && !folded;
+    const stopping = state.phase === "streaming" || waiting;
+    stop.hidden = !stopping || composerShown;
+    copy.disabled = !copyReady || (stopping && composerShown);
+    if (cancelHadFocus && !waiting) {
+      if (!stop.hidden) stop.focus();
+      else if (!retry.hidden && !retry.disabled) {
+        if (folded) collapse.focus();
+        else retry.focus();
+      }
+    }
     if (picker) {
       picker.disabled = state.busy || state.loadingModels || !state.choices.length;
       reloadModels.disabled = state.busy || state.loadingModels;
@@ -350,8 +386,35 @@ function mount(panel) {
     }
   }
 
+  // The activity mark turns while an answer is on its way (overview.css). When it
+  // stops, the current breath and quarter turn finish instead of snapping to rest;
+  // work that starts again meanwhile picks the turning back up where it is.
+  function settleSparkle(spinning) {
+    if (spinning) {
+      if (sparkle.hasAttribute("data-settling")) {
+        sparkle.getAnimations().forEach(animation => animation.effect.updateTiming({iterations: Infinity}));
+        sparkle.removeAttribute("data-settling");
+      }
+      return;
+    }
+    if (sparkle.hasAttribute("data-settling")) return;
+    const running = sparkle.getAnimations();
+    if (!running.length) return;
+    for (const animation of running) {
+      const {duration} = animation.effect.getTiming();
+      const elapsed = Number(animation.currentTime) || 0;
+      // The turn may rest at any quarter (half its 180° iteration); the breath at its end.
+      const step = animation.animationName === "ai-sparkle-turn" ? 0.5 : 1;
+      animation.effect.updateTiming({iterations: Math.max(step, Math.ceil(elapsed / duration / step) * step)});
+    }
+    sparkle.setAttribute("data-settling", "");
+    Promise.all(running.map(animation => animation.finished)).catch(() => {}).finally(() => {
+      if (running.every(animation => animation.playState !== "running")) sparkle.removeAttribute("data-settling");
+    });
+  }
+
   function showConversation() {
-    if (panel.querySelector(".ai-content").hidden) collapse.click();
+    fold(false);
     optionsToggle.focus();
   }
 
@@ -381,16 +444,46 @@ function mount(panel) {
       }
     });
   }
-  collapse.addEventListener("click", () => {
-    const content = panel.querySelector(".ai-content");
-    content.hidden = !content.hidden;
-    collapse.setAttribute("aria-expanded", String(!content.hidden));
-    collapse.setAttribute("aria-label", content.hidden ? "Expand overview" : "Collapse overview");
-    collapse.title = content.hidden ? "Expand overview" : "Collapse overview";
-    preview.hidden = !content.hidden;
-    preview.textContent = rawAnswers.get(turns.querySelector(".ai-answer")) || status.textContent;
-    if (!content.hidden) updateDisclosure();
-  });
+  // The header chevron folds the panel to one line. A click glides like Show full
+  // answer: the panel's height follows, clipping the content as it goes, and the
+  // content is hidden only once it is out of sight. Other callers (chat mode,
+  // restarts) fold or unfold at once.
+  function showFolded(value) {
+    content.hidden = value;
+    preview.hidden = !value;
+  }
+  function finishFolding() {
+    folding?.finish();
+  }
+  function fold(value, animate = false) {
+    const from = panel.getBoundingClientRect().height;
+    folding?.cancel();
+    folding = null;
+    folded = value;
+    collapse.setAttribute("aria-expanded", String(!folded));
+    collapse.setAttribute("aria-label", folded ? "Expand overview" : "Collapse overview");
+    collapse.title = folded ? "Expand overview" : "Collapse overview";
+    preview.textContent = previewText(turns.querySelector(".ai-answer")) || status.textContent;
+    showFolded(folded);
+    if (!folded) updateDisclosure();
+    const to = panel.getBoundingClientRect().height;
+    if (animate && !reducedMotion.matches && Math.abs(to - from) > 1) {
+      // Folding keeps the content on screen while the panel closes over it.
+      if (folded) showFolded(false);
+      const animation = folding = panel.animate([
+        {height: `${from}px`, overflow: "clip"},
+        {height: `${to}px`, overflow: "clip"},
+      ], {duration: 260, easing: "cubic-bezier(0.2, 0, 0, 1)"});
+      animation.onfinish = () => {
+        if (folding !== animation) return;
+        folding = null;
+        showFolded(folded);
+        updateControls(conversation.state);
+      };
+    }
+    updateControls(conversation.state);
+  }
+  collapse.addEventListener("click", () => fold(!folded, true));
   stop.addEventListener("click", () => conversation.stop());
   cancelWait.addEventListener("click", () => conversation.stop());
   window.addEventListener("pagehide", () => conversation.stop());
@@ -439,7 +532,7 @@ function mount(panel) {
       // A search that opened straight into chat mode stays fully shown.
       expand(panel.dataset.chat === "true");
       moreRow.hidden = true;
-      copy.disabled = true;
+      copyReady = false;
     }
     if (question) expand(true);
     copyStatus.textContent = "";
@@ -477,6 +570,7 @@ function mount(panel) {
   }
 
   function renderEvent(event, state) {
+    if (event.name === "text_delta") copyReady = true;
     chat.update(state);
     updateControls(state);
     if (event.name === "models_loading") modelStatus.textContent = "Loading models…";
@@ -527,18 +621,18 @@ function mount(panel) {
     if (event.name === "text_delta") {
       cancelDisclosureAnimation();
       status.hidden = true;
-      copy.disabled = false;
       activeTurn.text += event.data.text;
       rawAnswers.set(activeTurn.answer, activeTurn.text);
       renderMarkdown(activeTurn.answer, activeTurn.text, activeTurn.sources, renderCitations, {complete: false});
       if (!reducedMotion.matches) activeTurn.reveal(activeTurn.answer);
       updateDisclosure();
-      preview.textContent = rawAnswers.get(turns.querySelector(".ai-answer")) || "";
+      preview.textContent = previewText(turns.querySelector(".ai-answer"));
     }
     if (event.name === "turn_done") {
       renderMarkdown(activeTurn.answer, activeTurn.text, activeTurn.sources, renderCitations);
       // The last words keep fading in across this final render.
       if (!reducedMotion.matches) activeTurn.reveal(activeTurn.answer);
+      if (activeTurn.answer === turns.querySelector(".ai-answer")) preview.textContent = previewText(activeTurn.answer);
       delete status.dataset.tone;
       status.textContent = state.canFollowUp ? "" : "Start a new search to continue.";
       if (!state.canFollowUp) turns.after(status);
@@ -589,4 +683,7 @@ function cacheClient() {
   }
 }
 
+// iOS Safari applies :active (the panel's press feedback) only on pages that
+// listen for touches.
+document.addEventListener("touchstart", () => {}, {passive: true});
 document.querySelectorAll(".ai-overview").forEach(mount);
