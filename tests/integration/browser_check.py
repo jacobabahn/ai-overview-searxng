@@ -574,11 +574,12 @@ def main() -> None:
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.screenshot(path=str(output / f"overview-stacked-{scheme}.png"), full_page=True)
         check_chat_mode(page, output)
+        check_chat_switch(page)
         check_simple_options(page, output)
         assert not errors, errors
         browser.close()
     print(
-        "Browser checks passed: generation, citations, fresh-search follow-up, chat mode, mobile, collapse, XSS, activation, empty/error states, cancellation, center alignment, right-to-left."
+        "Browser checks passed: generation, citations, fresh-search follow-up, chat mode, chat switch, mobile, collapse, XSS, activation, empty/error states, cancellation, center alignment, right-to-left."
     )
 
 
@@ -825,6 +826,281 @@ def check_chat_mode(page: Page, output: Path) -> None:
     expect(page.locator("html[data-ai-chat]")).to_have_count(1)
     expect(panel.locator(".ai-follow-up")).to_be_hidden()
     page.get_by_role("button", name="Stop generating", exact=True).click()
+
+
+# Each switch records its mode and every view-transition name in the page, as it
+# starts and once it has finished and cleaned up.
+RECORD_SWITCHES = """() => {
+  window.switches = [];
+  const root = document.documentElement;
+  const named = () => [...document.querySelectorAll('body *')]
+    .map(element => getComputedStyle(element).viewTransitionName).filter(name => name !== 'none').sort();
+  const start = document.startViewTransition.bind(document);
+  document.startViewTransition = update => {
+    const record = {mode: root.dataset.aiChatSwitch, names: named()};
+    window.switches.push(record);
+    const transition = start(update);
+    transition.finished.then(() => setTimeout(() => {
+      record.after = {scoped: root.classList.contains('ai-chat-switch') || 'aiChatSwitch' in root.dataset, names: named()};
+    }));
+    return transition;
+  };
+}"""
+
+
+def check_chat_switch(page: Page) -> None:
+    """Switching to chat and back is a view transition of the panel's own parts."""
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.emulate_media(color_scheme="light", reduced_motion="no-preference")
+    page.goto("http://127.0.0.1:8899/search?q=why+is+the+sky+blue%3F")
+    tab = page.locator("#ai-chat-tab")
+    general = page.locator('#categories_container button[name="category_general"]')
+    panel = page.locator(".ai-overview")
+    expect(panel.locator(".ai-follow-up")).to_be_visible(timeout=20000)
+    page.evaluate(RECORD_SWITCHES)
+
+    def finished(count: int) -> list[dict]:
+        page.wait_for_function(
+            "n => switches.length === n && switches.every(s => s.after)", arg=count
+        )
+        return page.evaluate("switches")
+
+    def expect_results() -> None:
+        expect(page.locator("html[data-ai-chat]")).to_have_count(0)
+        expect(tab).to_have_attribute("aria-pressed", "false")
+        expect(general).to_have_class("category category_button selected")
+        expect(page.locator("#urls")).to_be_visible()
+
+    travelling = [
+        "ai-chat-answer",
+        "ai-chat-copy",
+        "ai-chat-panel",
+        "ai-chat-settings",
+        "ai-chat-title",
+    ]
+    tab.click()
+    entered = finished(1)[0]
+    # Only the panel's parts are named, and only while the switch runs.
+    assert entered["mode"] == "enter" and entered["names"] == travelling, entered
+    assert entered["after"] == {"scoped": False, "names": []}, entered
+    expect(page.locator("html[data-ai-chat]")).to_have_count(1)
+    general.click()
+    left = finished(2)[1]
+    assert (
+        left["mode"] == "exit" and left["names"] == travelling and left["after"]["names"] == []
+    ), left
+    expect_results()
+
+    # General clicked mid-switch turns the same switch back: no second transition,
+    # and the page ends on the results with General selected. The page's animations
+    # run at a tenth of their speed, so each click lands while the switch is moving.
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Animation.enable")
+    cdp.send("Animation.setPlaybackRate", {"playbackRate": 0.1})
+    box = general.bounding_box()
+    assert box
+    tab.click()
+    page.wait_for_timeout(300)
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    assert len(finished(3)) == 3
+    expect_results()
+    expect(panel.locator(".ai-chat-query")).to_have_count(0)
+    assert page.evaluate("history.state?.aiOverviewChat") in (None, False)
+    # Chat clicked mid-way back turns it around again and lands in chat.
+    tab.click()
+    page.wait_for_timeout(600)
+    box = tab.bounding_box()
+    assert box
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_timeout(300)
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    assert len(finished(4)) == 4
+    expect(page.locator("html[data-ai-chat]")).to_have_count(1)
+    expect(tab).to_have_attribute("aria-pressed", "true")
+    expect(general).not_to_have_class("selected")
+    # Leaving a thread scrolled down, a click on Chat where it is drawn (on the old
+    # page, until that fades) turns the switch back, and the thread returns to where
+    # it was, the frame the motion ended on, rather than to its top.
+    page.set_viewport_size({"width": 1280, "height": 420})
+    page.evaluate("scrollTo({top: 50, behavior: 'instant'})")
+    page.wait_for_function("scrollY === 50")
+    drawn = tab.bounding_box()
+    assert drawn
+    general.click()
+    page.wait_for_timeout(300)
+    page.mouse.click(drawn["x"] + drawn["width"] / 2, drawn["y"] + drawn["height"] / 2)
+    assert len(finished(5)) == 5
+    expect(page.locator("html[data-ai-chat]")).to_have_count(1)
+    assert page.evaluate("scrollY") == 50
+    cdp.send("Animation.setPlaybackRate", {"playbackRate": 1})
+    cdp.detach()
+    page.set_viewport_size({"width": 1280, "height": 900})
+    # Escape answers at once, without a transition.
+    page.keyboard.press("Escape")
+    expect_results()
+    assert len(page.evaluate("switches")) == 5
+
+    # Clicks in quick succession, the second landing before the transition is ready,
+    # leave the page in the mode their count says, with its history entry to match,
+    # and never search again from General.
+    crashed: list[bool] = []
+    page.on("crash", lambda _: crashed.append(True))
+    settled = "!document.documentElement.classList.contains('ai-chat-switch')"
+
+    def clicks(target: Locator, count: int) -> None:
+        box = target.bounding_box()
+        assert box
+        page.mouse.click(
+            box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, click_count=count
+        )
+        page.wait_for_function(settled)
+
+    def expect_chat() -> None:
+        expect(page.locator("html[data-ai-chat]")).to_have_count(1)
+        expect(tab).to_have_attribute("aria-pressed", "true")
+        assert page.evaluate("history.state?.aiOverviewChat") is True
+
+    url = page.url
+    clicks(tab, 2)
+    expect_results()
+    clicks(tab, 3)
+    expect_chat()
+    clicks(tab, 2)
+    expect_chat()
+    clicks(general, 2)
+    expect_results()
+    assert page.url == url and page.evaluate("history.state?.aiOverviewChat") in (None, False)
+    assert not crashed
+
+    # SearXNG binds its category handler (the clicked button takes the selection) to
+    # the buttons present when its script loads, which can include the Chat tab.
+    # A switch turned back before the page changed makes no change of its own, so
+    # that handler must not see the tab's clicks: here it is bound on purpose, and
+    # two clicks in one task, the second before the page changes, leave the page
+    # and its selection as they were.
+    page.evaluate("""() => {
+      const buttons = [...document.querySelectorAll('#categories_container button.category_button')];
+      for (const button of buttons) {
+        button.addEventListener('click', () => {
+          for (const other of buttons) other.classList.toggle('selected', other === button);
+        });
+      }
+    }""")
+    twice = (
+        "() => { const tab = document.getElementById('ai-chat-tab'); tab.click(); tab.click(); }"
+    )
+    page.evaluate(twice)
+    page.wait_for_function(settled)
+    expect_results()
+    expect(tab).not_to_have_class(re.compile(r"\bselected\b"))
+    tab.click()
+    page.wait_for_function(settled)
+    page.evaluate(twice)
+    page.wait_for_function(settled)
+    expect_chat()
+    expect(tab).to_have_class(re.compile(r"\bselected\b"))
+    expect(general).not_to_have_class(re.compile(r"\bselected\b"))
+    tab.click()
+    page.wait_for_function(settled)
+    expect_results()
+
+    # A click that arrives the moment a turned-back switch lands (here, as the page
+    # returns to the results) is a fresh click: it enters chat, and the next leaves.
+    chat_box = tab.bounding_box()
+    assert chat_box
+    at = [chat_box["x"] + chat_box["width"] / 2, chat_box["y"] + chat_box["height"] / 2]
+    landing_click = """([x, y]) => {
+      const observer = new MutationObserver(() => {
+        if (document.documentElement.dataset.aiChat) return;
+        observer.disconnect();
+        const init = {bubbles: true, cancelable: true, clientX: x, clientY: y, view: window};
+        document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('click', init));
+      });
+      observer.observe(document.documentElement, {attributeFilter: ['data-ai-chat']});
+    }"""
+    slow = page.context.new_cdp_session(page)
+    slow.send("Animation.enable")
+    for turn_back in ("general", "escape"):
+        slow.send("Animation.setPlaybackRate", {"playbackRate": 0.1})
+        tab.click()
+        page.wait_for_timeout(300)
+        page.evaluate(landing_click, at)
+        if turn_back == "escape":
+            page.keyboard.press("Escape")
+        else:
+            box = general.bounding_box()
+            assert box
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_function("document.documentElement.dataset.aiChat === 'true'")
+        page.wait_for_function(settled)
+        slow.send("Animation.setPlaybackRate", {"playbackRate": 1})
+        expect_chat()
+        tab.click()
+        page.wait_for_function(settled)
+        expect_results()
+
+    # Another category clicked during a switch isn't lost: the switch lands where it
+    # is and the category searches, as it does at rest. The fixture has only
+    # General, so an Images button is added with SearXNG's markup; with no engines
+    # behind it, SearXNG's script sends the search without naming it, so the check
+    # is that the search is sent: right after the Chat click and 30 ms into a
+    # slowed switch, several times over in one tab.
+    slow.detach()
+    for round_ in range(6):
+        if round_:
+            page.goto("http://127.0.0.1:8899/search?q=why+is+the+sky+blue%3F")
+            expect(panel.locator(".ai-follow-up")).to_be_visible(timeout=20000)
+        page.evaluate("""() => document.getElementById('categories_container').insertAdjacentHTML('beforeend',
+          '<button type="submit" name="category_images" class="category category_button">images</button>')""")
+        box = page.locator('#categories_container button[name="category_images"]').bounding_box()
+        assert box
+        slowed = round_ % 2 == 1
+        if slowed:
+            slow = page.context.new_cdp_session(page)
+            slow.send("Animation.enable")
+            slow.send("Animation.setPlaybackRate", {"playbackRate": 0.1})
+        with page.expect_navigation(url=re.compile(r"/search\?.*categories=")):
+            tab.click(no_wait_after=True)
+            if slowed:
+                page.wait_for_timeout(300)
+                assert page.evaluate(
+                    "document.documentElement.classList.contains('ai-chat-switch')"
+                )
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        if slowed:
+            slow.detach()
+    page.goto("http://127.0.0.1:8899/search?q=why+is+the+sky+blue%3F")
+    expect(panel.locator(".ai-follow-up")).to_be_visible(timeout=20000)
+    # A click on Chat or General is stopped at the category row, yet it still closes
+    # the settings. Focus is kept off the clicked button, as Safari and Firefox on
+    # macOS do, so focus moving can't close them instead.
+    page.evaluate("""() => {
+      for (const button of document.querySelectorAll('#categories_container button')) {
+        button.addEventListener('mousedown', event => event.preventDefault());
+      }
+    }""")
+    settings = panel.get_by_role("button", name="Summary settings", exact=True)
+    for leave in (tab, general):
+        tab.click()
+        page.wait_for_function(settled)
+        expect_chat()
+        settings.click()
+        expect(panel.locator(".ai-options")).to_be_visible()
+        leave.click()
+        page.wait_for_function(settled)
+        expect_results()
+        expect(panel.locator(".ai-options")).to_be_hidden()
+
+    page.evaluate(RECORD_SWITCHES)
+
+    # Reduced motion keeps only the page's fade: nothing is named.
+    page.emulate_media(reduced_motion="reduce")
+    tab.click()
+    faded = finished(1)[0]
+    assert faded["mode"] == "fade" and faded["names"] == [], faded
+    expect(page.locator("html[data-ai-chat]")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect_results()
 
 
 # The text node's first and last visible characters, as [left, right] pairs.
