@@ -286,7 +286,7 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     }, () => {});
   }
 
-  function enter({fromHistory = false} = {}) {
+  function enter({fromHistory = false, instant = false} = {}) {
     if (active()) return;
     // A switch turned back before it left the chat layout keeps what it saved.
     saved = shown || {
@@ -320,7 +320,7 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
       // Forward returns to where the thread was left; a fresh entry starts at its top.
       window.scrollTo({top: fromHistory ? chatScroll : 0, behavior: "instant"});
       if (!fromHistory) focusComposer();
-    }, "enter");
+    }, "enter", {instant});
   }
 
   function exit({fromHistory = false, instant = false} = {}) {
@@ -377,8 +377,10 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     exit({instant: true});
   }, true);
   window.addEventListener("popstate", event => {
-    if (event.state?.[HISTORY_KEY]) enter({fromHistory: true});
-    else exit({fromHistory: true});
+    // A browser that animated the step itself (a back swipe) has already shown it.
+    const instant = event.hasUAVisualTransition === true;
+    if (event.state?.[HISTORY_KEY]) enter({fromHistory: true, instant});
+    else exit({fromHistory: true, instant});
   });
   // A reload starts with normal results, so drop a chat entry inherited from before it.
   if (history.state?.[HISTORY_KEY]) {
