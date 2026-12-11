@@ -289,10 +289,12 @@ both layouts are at the top of the page, and fade with the rest otherwise. A
 switch that is still moving turns back from where it is when General or Chat is
 clicked again: the travel plays backwards, and each fade starts again from its
 current value on the same ease-out. The page changes once the motion has
-returned, and a turned-back exit returns to the thread's scroll position.
-Escape, and a back swipe the browser animates itself, switch at once. Where the panel is off screen at either end, and under
-reduced motion, the page only fades (150 ms). Browsers without view transitions
-switch instantly.
+returned, and a turned-back exit returns to the thread's scroll position; a
+switch that has landed is over, so the next click starts afresh. Escape, and a
+back swipe the browser animates itself, switch at once, and another category
+clicked during a switch ends it where it is and searches as usual. Where the
+panel is off screen at either end, and under reduced motion, the page only fades
+(150 ms). Browsers without view transitions switch instantly.
 
 Text buttons, the Sources summary, and citation chips answer the press, not only
 the release; on touch screens chips have a larger hit area than their drawn

@@ -206,6 +206,8 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
   // results. It lags `saved` while a switch that turned back is still on screen.
   let shown = null;
   let chatScroll = 0;
+  // The categories chat returns to (General), as of the latest entry.
+  let home = [];
   // Leaving chat steps back past its history entry, and that step arrives later.
   let steppingBack = false;
   const active = () => saved !== null;
@@ -215,6 +217,21 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
   // page steps aside (chat-mode.css has the choreography). The mode itself changes
   // synchronously, so a second click or key cannot enter or leave twice, and a
   // switch still on screen turns back from where it is instead of starting over.
+  //
+  // A switch (`switching`) goes through these phases, and a turn (General or Chat
+  // clicked again) moves it as shown:
+  //   capturing  The browser is taking its picture; the page has not changed yet.
+  //              A turn only changes which change, if any, the page will get.
+  //              → moving once the page changes, or landed if it was turned back.
+  //   moving     The page has changed and the motion plays toward it.
+  //              A turn → reversing, keeping the change back for later.
+  //              The motion ending → landed.
+  //   reversing  The motion plays back toward where it started.
+  //              A turn → moving. Back at the start → landed.
+  //   landed     The change still owed (`apply`) has been made, the transition is
+  //              skipped (its picture already matches the page) and the switch is
+  //              over: a later swap starts a new one. land() is the one place this
+  //              happens, from any phase; Escape and other categories land at once.
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const header = panel.querySelector(".ai-overview-header");
   // The switch's fades (chat-mode.css) and their curve.
@@ -226,7 +243,7 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     return box.height > 0 && box.bottom > 0 && box.top < window.innerHeight;
   }
   function swap(apply, direction, {instant = false} = {}) {
-    if (switching) switching.turn(apply, instant);
+    if (switching) turn(switching, apply, instant);
     else if (instant || !document.startViewTransition) apply();
     else switching = start(apply, direction);
   }
@@ -240,14 +257,19 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     // which side the travelling answer is pinned to.
     const text = turns.querySelector(":scope > article > .ai-answer > *") || turns;
     root.dataset.aiChatSwitchText = getComputedStyle(text).direction;
-    const run = {back: false, pending: null, instant: false, moves: null, fades: null, hold: null, turns: 0};
-    // Where the category row is drawn while the old page is the picture on top.
-    run.row = boxes();
+    // `row` is where the category row is drawn while the old page is the picture on top.
+    const run = {phase: "capturing", apply, row: boxes(), moves: null, fades: null, hold: null, turns: 0};
     run.transition = document.startViewTransition(() => {
-      apply();
+      const change = run.apply;
+      run.apply = null;
+      if (run.phase !== "capturing") return;
+      if (!change) return land(run);
+      change();
+      run.phase = "moving";
       if (travel && !onScreen(header)) root.dataset.aiChatSwitch = "fade";
     });
     run.transition.ready.then(() => {
+      if (run.phase === "landed") return;
       const animations = document.getAnimations().filter(animation =>
         animation.effect?.target === root && animation.effect.pseudoElement?.startsWith("::view-transition"));
       run.moves = animations.filter(animation => !FADES.has(animation.animationName));
@@ -257,64 +279,66 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
         const [from, to] = [frames[0], frames.at(-1)];
         return {animation, from, to, pseudo: animation.effect.pseudoElement, quick: animation.animationName.includes("blur")};
       });
-      if (run.back) reverse(run);
+      if (run.phase === "reversing") play(run);
     }, () => {});
-    run.transition.finished.finally(() => {
-      // Skipped before it could turn back, the switch still reaches the page.
-      run.pending?.();
-      run.pending = null;
-      run.hold?.cancel();
-      // The fades started on a turn would outlast it and hold the next switch's pictures.
-      run.fades?.forEach(fade => fade.animation.cancel());
-      if (switching !== run) return;
-      switching = null;
-      root.classList.remove("ai-chat-switch");
-      delete root.dataset.aiChatSwitch;
-      delete root.dataset.aiChatSwitchText;
-    });
-    // Turning back plays the same motion in reverse from the frame on screen; the
-    // page itself changes once the motion is back where it started.
-    run.turn = (apply, instant) => {
-      run.back = !run.back;
-      run.pending = run.back ? apply : null;
-      run.instant = instant;
-      if (run.moves) reverse(run);
-    };
+    // Played to its end, or skipped by the browser, the switch lands.
+    run.transition.finished.finally(() => land(run));
     return run;
   }
-  function reverse(run) {
-    const turn = ++run.turns;
+  function turn(run, apply, instant) {
+    if (run.phase === "capturing") run.apply = run.apply ? null : apply;
+    else if (run.phase === "moving") Object.assign(run, {phase: "reversing", apply});
+    else if (run.phase === "reversing") Object.assign(run, {phase: "moving", apply: null});
+    if (instant) land(run);
+    else if (run.moves) play(run);
+  }
+  function land(run) {
+    if (run.phase === "landed") return;
+    run.phase = "landed";
+    const change = run.apply;
+    run.apply = null;
+    change?.();
+    run.transition.skipTransition();
+    run.hold?.cancel();
+    // The fades started on a turn would outlast it and hold the next switch's pictures.
+    run.fades?.forEach(fade => fade.animation.cancel());
+    if (switching !== run) return;
+    switching = null;
+    root.classList.remove("ai-chat-switch");
+    delete root.dataset.aiChatSwitch;
+    delete root.dataset.aiChatSwitchText;
+  }
+  // Plays the motion toward the way the switch is now heading, from the frame on screen.
+  function play(run) {
+    const count = ++run.turns;
+    const back = run.phase === "reversing";
     // The travel runs back on its own curve, which is soft at both ends.
-    run.moves.forEach(animation => {
-      animation.reverse();
-      if (run.instant) animation.finish();
-    });
+    run.moves.forEach(animation => animation.reverse());
     // A fade played backwards would ease in, so each starts again from where it
     // is, on the same ease-out: what goes leaves in 100ms, and what returns
     // arrives from 30ms, a shorter handoff than going forward since the parts
     // that go are already on their way out.
     const now = run.fades.map(fade => getComputedStyle(root, fade.pseudo));
     run.fades.forEach((fade, index) => {
-      const target = run.back ? fade.from : fade.to;
+      const target = back ? fade.from : fade.to;
       const from = {opacity: now[index].opacity, ...(target.filter !== undefined && {filter: now[index].filter})};
       const arriving = Number(target.opacity) > Number(from.opacity);
       const timing = root.dataset.aiChatSwitch === "fade" ? {duration: 150, delay: 0}
         : fade.quick || !arriving ? {duration: 100, delay: 0} : {duration: 200, delay: 30};
       fade.animation.cancel();
       fade.animation = root.animate([from, target], {pseudoElement: fade.pseudo, easing: FADE_EASE, fill: "both", ...timing});
-      if (run.instant) fade.animation.finish();
     });
-    // Holds the transition open until the page matches the frame it ends on; a
-    // second, far longer than any switch, so a page never stays held.
+    // Holds the transition open until the motion is done; a second, far longer
+    // than any switch, so a page never stays held.
     run.hold ??= root.animate([{opacity: 1}, {opacity: 1}], {pseudoElement: "::view-transition", duration: 1000});
     run.hold.currentTime = 0;
     Promise.all([...run.moves, ...run.fades.map(fade => fade.animation)].map(animation => animation.finished)).then(() => {
-      if (turn !== run.turns) return;
-      const apply = run.pending;
-      run.pending = null;
-      apply?.();
-      run.hold.cancel();
-      run.hold = null;
+      if (count !== run.turns || run.phase === "landed") return;
+      if (run.phase === "reversing") land(run);
+      else {
+        run.hold.cancel();
+        run.hold = null;
+      }
     }, () => {});
   }
 
@@ -329,6 +353,7 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
       turns: turns.childElementCount,
     };
     const state = saved;
+    home = state.selected;
     // Turning back a switch that is leaving chat returns to the thread where it was.
     const resume = switching !== null && shown === null;
     if (!fromHistory) {
@@ -388,8 +413,7 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
   // While a switch is on screen, Chromium gives every click to the page's root
   // rather than to what is under the pointer. A click on the category row, where
   // it is drawn (on the old page while that is the picture on top, otherwise on
-  // the new one), is passed on to its button when that turns the switch back:
-  // Chat, or the category chat returns to while chat is still the mode.
+  // the new one), is passed on to its button.
   function boxes() {
     return [...row.querySelectorAll("button")].map(button => ({button, box: button.getBoundingClientRect()}));
   }
@@ -400,7 +424,16 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     const old = !switching.moves || Number(getComputedStyle(root, "::view-transition-old(root)").opacity) >= 0.5;
     const hit = (old ? switching.row : boxes()).find(({box}) =>
       event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom);
-    if (hit && (hit.button === tab || (active() && saved.selected.includes(hit.button)))) hit.button.click();
+    if (!hit) return;
+    // The category chat returns to turns the switch back while chat is the mode;
+    // after leaving, a second click on it belongs to the same gesture and is let go.
+    if (home.includes(hit.button)) {
+      if (active()) hit.button.click();
+      return;
+    }
+    // Any other category ends the switch where it is and does what it does at rest.
+    if (hit.button !== tab) land(switching);
+    hit.button.click();
   });
   // The previously selected category (General) leaves chat mode instead of searching again.
   row.addEventListener("click", event => {
