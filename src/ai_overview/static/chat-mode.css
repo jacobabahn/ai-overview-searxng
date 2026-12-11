@@ -234,5 +234,7 @@ html.ai-chat-switch::view-transition-new(*):only-child { animation: ai-chat-arri
 html.ai-chat-switch[data-ai-chat-switch="fade"]::view-transition-old(*) { animation: ai-chat-leave 150ms var(--ai-chat-fade) both; }
 @keyframes ai-chat-leave { to { opacity: 0; } }
 @keyframes ai-chat-arrive { from { opacity: 0; } }
-@keyframes ai-chat-blur-leave { to { opacity: 0; filter: blur(2px); } }
-@keyframes ai-chat-blur-arrive { from { opacity: 0; filter: blur(2px); } }
+/* The blur is there for the whole overlap: the leaving text blurs at once, and
+   the arriving text sharpens only once the other is gone. */
+@keyframes ai-chat-blur-leave { from { opacity: 1; filter: blur(0); } 30% { filter: blur(2px); } to { opacity: 0; filter: blur(2px); } }
+@keyframes ai-chat-blur-arrive { from { opacity: 0; filter: blur(2px); } 70% { filter: blur(2px); } to { opacity: 1; filter: blur(0); } }
