@@ -228,10 +228,11 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
   //              The motion ending → landed.
   //   reversing  The motion plays back toward where it started.
   //              A turn → moving. Back at the start → landed.
-  //   landed     The change still owed (`apply`) has been made, the transition is
-  //              skipped (its picture already matches the page) and the switch is
-  //              over: a later swap starts a new one. land() is the one place this
-  //              happens, from any phase; Escape and other categories land at once.
+  //   landed     The change still owed (`apply`) has been made, a transition still
+  //              running is skipped (its picture matches the page) and the switch
+  //              is over: a later swap starts a new one. land() is the one place
+  //              this happens, from any phase; Escape and other categories land at
+  //              once.
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const header = panel.querySelector(".ai-overview-header");
   // The switch's fades (chat-mode.css) and their curve.
@@ -281,8 +282,9 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
       });
       if (run.phase === "reversing") play(run);
     }, () => {});
-    // Played to its end, or skipped by the browser, the switch lands.
-    run.transition.finished.finally(() => land(run));
+    // Played to its end, or skipped by the browser, the switch lands; the
+    // transition is over then, so there is nothing to skip.
+    run.transition.finished.finally(() => land(run, {settled: true}));
     return run;
   }
   function turn(run, apply, instant) {
@@ -292,13 +294,16 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     if (instant) land(run);
     else if (run.moves) play(run);
   }
-  function land(run) {
+  function land(run, {settled = false} = {}) {
     if (run.phase === "landed") return;
     run.phase = "landed";
     const change = run.apply;
     run.apply = null;
     change?.();
-    run.transition.skipTransition();
+    // Landing early, the rest of the transition is skipped. Once it has settled it
+    // must not be: skipping a finished transition on a page being left crashes
+    // Chromium's renderer.
+    if (!settled) run.transition.skipTransition();
     run.hold?.cancel();
     // The fades started on a turn would outlast it and hold the next switch's pictures.
     run.fades?.forEach(fade => fade.animation.cancel());
@@ -409,7 +414,6 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     }
   }
 
-  tab.addEventListener("click", () => (active() ? exit() : enter()));
   // While a switch is on screen, Chromium gives every click to the page's root
   // rather than to what is under the pointer. A click on the category row, where
   // it is drawn (on the old page while that is the picture on top, otherwise on
@@ -435,13 +439,18 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     if (hit.button !== tab) land(switching);
     hit.button.click();
   });
-  // The previously selected category (General) leaves chat mode instead of searching again.
+  // Chat switches modes, and the previously selected category (General) leaves
+  // chat mode instead of searching again. Both stop here: SearXNG's own category
+  // handler would move the selection itself, and a switch turned back before the
+  // page changed makes no change that would put it right.
   row.addEventListener("click", event => {
     const button = event.target.closest("button");
-    if (!active() || !button || !saved.selected.includes(button)) return;
+    const leave = active() && saved.selected.includes(button);
+    if (button !== tab && !leave) return;
     event.preventDefault();
     event.stopPropagation();
-    exit();
+    if (button === tab && !active()) enter();
+    else exit();
   }, true);
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || !active() || event.defaultPrevented || event.isComposing) return;

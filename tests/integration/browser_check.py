@@ -972,6 +972,38 @@ def check_chat_switch(page: Page) -> None:
     assert page.url == url and page.evaluate("history.state?.aiOverviewChat") in (None, False)
     assert not crashed
 
+    # SearXNG binds its category handler (the clicked button takes the selection) to
+    # the buttons present when its script loads, which can include the Chat tab.
+    # A switch turned back before the page changed makes no change of its own, so
+    # that handler must not see the tab's clicks: here it is bound on purpose, and
+    # two clicks in one task, the second before the page changes, leave the page
+    # and its selection as they were.
+    page.evaluate("""() => {
+      const buttons = [...document.querySelectorAll('#categories_container button.category_button')];
+      for (const button of buttons) {
+        button.addEventListener('click', () => {
+          for (const other of buttons) other.classList.toggle('selected', other === button);
+        });
+      }
+    }""")
+    twice = (
+        "() => { const tab = document.getElementById('ai-chat-tab'); tab.click(); tab.click(); }"
+    )
+    page.evaluate(twice)
+    page.wait_for_function(settled)
+    expect_results()
+    expect(tab).not_to_have_class(re.compile(r"\bselected\b"))
+    tab.click()
+    page.wait_for_function(settled)
+    page.evaluate(twice)
+    page.wait_for_function(settled)
+    expect_chat()
+    expect(tab).to_have_class(re.compile(r"\bselected\b"))
+    expect(general).not_to_have_class(re.compile(r"\bselected\b"))
+    tab.click()
+    page.wait_for_function(settled)
+    expect_results()
+
     # A click that arrives the moment a turned-back switch lands (here, as the page
     # returns to the results) is a fresh click: it enters chat, and the next leaves.
     chat_box = tab.bounding_box()
@@ -1011,22 +1043,34 @@ def check_chat_switch(page: Page) -> None:
     # is and the category searches, as it does at rest. The fixture has only
     # General, so an Images button is added with SearXNG's markup; with no engines
     # behind it, SearXNG's script sends the search without naming it, so the check
-    # is that the search is sent.
-    page.evaluate("""() => document.getElementById('categories_container').insertAdjacentHTML('beforeend',
-      '<button type="submit" name="category_images" class="category category_button">images</button>')""")
-    images = page.locator('#categories_container button[name="category_images"]')
-    box = images.bounding_box()
-    assert box
-    slow.send("Animation.setPlaybackRate", {"playbackRate": 0.1})
-    tab.click()
-    page.wait_for_timeout(300)
-    assert page.evaluate("document.documentElement.classList.contains('ai-chat-switch')")
-    with page.expect_request(
-        lambda request: request.is_navigation_request() and "/search" in request.url
-    ):
-        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    slow.send("Animation.setPlaybackRate", {"playbackRate": 1})
+    # is that the search is sent. Leaving mid-switch is repeated in one tab, as
+    # Chromium's renderer once crashed on about the fifth time: right after the
+    # Chat click, and 30 ms into a slowed switch.
     slow.detach()
+    for round_ in range(6):
+        if round_:
+            page.goto("http://127.0.0.1:8899/search?q=why+is+the+sky+blue%3F")
+            expect(panel.locator(".ai-follow-up")).to_be_visible(timeout=20000)
+        page.evaluate("""() => document.getElementById('categories_container').insertAdjacentHTML('beforeend',
+          '<button type="submit" name="category_images" class="category category_button">images</button>')""")
+        box = page.locator('#categories_container button[name="category_images"]').bounding_box()
+        assert box
+        slowed = round_ % 2 == 1
+        if slowed:
+            slow = page.context.new_cdp_session(page)
+            slow.send("Animation.enable")
+            slow.send("Animation.setPlaybackRate", {"playbackRate": 0.1})
+        with page.expect_navigation(url=re.compile(r"/search\?.*categories=")):
+            tab.click(no_wait_after=True)
+            if slowed:
+                page.wait_for_timeout(300)
+                assert page.evaluate(
+                    "document.documentElement.classList.contains('ai-chat-switch')"
+                )
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        if slowed:
+            slow.detach()
+        assert not crashed, f"renderer crashed leaving mid-switch, round {round_ + 1}"
     page.goto("http://127.0.0.1:8899/search?q=why+is+the+sky+blue%3F")
     expect(panel.locator(".ai-follow-up")).to_be_visible(timeout=20000)
     page.evaluate(RECORD_SWITCHES)
