@@ -250,8 +250,9 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
         animation.effect?.target === root && animation.effect.pseudoElement?.startsWith("::view-transition"));
       run.moves = animations.filter(animation => !FADES.has(animation.animationName));
       run.fades = animations.filter(animation => FADES.has(animation.animationName)).map(animation => {
-        const [from, to] = animation.effect.getKeyframes().map(({opacity, filter}) =>
+        const frames = animation.effect.getKeyframes().map(({opacity, filter}) =>
           (filter === undefined ? {opacity} : {opacity, filter}));
+        const [from, to] = [frames[0], frames.at(-1)];
         return {animation, from, to, pseudo: animation.effect.pseudoElement, quick: animation.animationName.includes("blur")};
       });
       if (run.back) reverse(run);
@@ -287,15 +288,16 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
       if (run.instant) animation.finish();
     });
     // A fade played backwards would ease in, so each starts again from where it
-    // is, on the same ease-out and with the same beat as going forward: what
-    // goes leaves in 100ms, and what returns arrives from 60ms.
+    // is, on the same ease-out: what goes leaves in 100ms, and what returns
+    // arrives from 30ms, a shorter handoff than going forward since the parts
+    // that go are already on their way out.
     const now = run.fades.map(fade => getComputedStyle(root, fade.pseudo));
     run.fades.forEach((fade, index) => {
       const target = run.back ? fade.from : fade.to;
       const from = {opacity: now[index].opacity, ...(target.filter !== undefined && {filter: now[index].filter})};
       const arriving = Number(target.opacity) > Number(from.opacity);
       const timing = root.dataset.aiChatSwitch === "fade" ? {duration: 150, delay: 0}
-        : fade.quick || !arriving ? {duration: 100, delay: 0} : {duration: 200, delay: 60};
+        : fade.quick || !arriving ? {duration: 100, delay: 0} : {duration: 200, delay: 30};
       fade.animation.cancel();
       fade.animation = root.animate([from, target], {pseudoElement: fade.pseudo, easing: FADE_EASE, fill: "both", ...timing});
       if (run.instant) fade.animation.finish();
