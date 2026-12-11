@@ -937,10 +937,43 @@ def check_chat_switch(page: Page) -> None:
     expect_results()
     assert len(page.evaluate("switches")) == 5
 
+    # Clicks in quick succession, the second landing before the transition is ready,
+    # leave the page in the mode their count says, with its history entry to match,
+    # and never search again from General.
+    crashed: list[bool] = []
+    page.on("crash", lambda _: crashed.append(True))
+    settled = "!document.documentElement.classList.contains('ai-chat-switch')"
+
+    def clicks(target: Locator, count: int) -> None:
+        box = target.bounding_box()
+        assert box
+        page.mouse.click(
+            box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, click_count=count
+        )
+        page.wait_for_function(settled)
+
+    def expect_chat() -> None:
+        expect(page.locator("html[data-ai-chat]")).to_have_count(1)
+        expect(tab).to_have_attribute("aria-pressed", "true")
+        assert page.evaluate("history.state?.aiOverviewChat") is True
+
+    url = page.url
+    clicks(tab, 2)
+    expect_results()
+    clicks(tab, 3)
+    expect_chat()
+    clicks(tab, 2)
+    expect_chat()
+    clicks(general, 2)
+    expect_results()
+    assert page.url == url and page.evaluate("history.state?.aiOverviewChat") in (None, False)
+    assert not crashed
+
     # Reduced motion keeps only the page's fade: nothing is named.
     page.emulate_media(reduced_motion="reduce")
+    count = len(page.evaluate("switches"))
     tab.click()
-    faded = finished(6)[5]
+    faded = finished(count + 1)[count]
     assert faded["mode"] == "fade" and faded["names"] == [], faded
     expect(page.locator("html[data-ai-chat]")).to_have_count(1)
     page.keyboard.press("Escape")
