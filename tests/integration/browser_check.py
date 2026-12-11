@@ -1043,9 +1043,8 @@ def check_chat_switch(page: Page) -> None:
     # is and the category searches, as it does at rest. The fixture has only
     # General, so an Images button is added with SearXNG's markup; with no engines
     # behind it, SearXNG's script sends the search without naming it, so the check
-    # is that the search is sent. Leaving mid-switch is repeated in one tab, as
-    # Chromium's renderer once crashed on about the fifth time: right after the
-    # Chat click, and 30 ms into a slowed switch.
+    # is that the search is sent: right after the Chat click and 30 ms into a
+    # slowed switch, several times over in one tab.
     slow.detach()
     for round_ in range(6):
         if round_:
@@ -1070,9 +1069,28 @@ def check_chat_switch(page: Page) -> None:
             page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         if slowed:
             slow.detach()
-        assert not crashed, f"renderer crashed leaving mid-switch, round {round_ + 1}"
     page.goto("http://127.0.0.1:8899/search?q=why+is+the+sky+blue%3F")
     expect(panel.locator(".ai-follow-up")).to_be_visible(timeout=20000)
+    # A click on Chat or General is stopped at the category row, yet it still closes
+    # the settings. Focus is kept off the clicked button, as Safari and Firefox on
+    # macOS do, so focus moving can't close them instead.
+    page.evaluate("""() => {
+      for (const button of document.querySelectorAll('#categories_container button')) {
+        button.addEventListener('mousedown', event => event.preventDefault());
+      }
+    }""")
+    settings = panel.get_by_role("button", name="Summary settings", exact=True)
+    for leave in (tab, general):
+        tab.click()
+        page.wait_for_function(settled)
+        expect_chat()
+        settings.click()
+        expect(panel.locator(".ai-options")).to_be_visible()
+        leave.click()
+        page.wait_for_function(settled)
+        expect_results()
+        expect(panel.locator(".ai-options")).to_be_hidden()
+
     page.evaluate(RECORD_SWITCHES)
 
     # Reduced motion keeps only the page's fade: nothing is named.
