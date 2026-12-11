@@ -912,20 +912,35 @@ def check_chat_switch(page: Page) -> None:
     page.wait_for_timeout(300)
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     assert len(finished(4)) == 4
-    cdp.send("Animation.setPlaybackRate", {"playbackRate": 1})
-    cdp.detach()
     expect(page.locator("html[data-ai-chat]")).to_have_count(1)
     expect(tab).to_have_attribute("aria-pressed", "true")
     expect(general).not_to_have_class("selected")
+    # Leaving a thread scrolled down, a click on Chat where it is drawn (on the old
+    # page, until that fades) turns the switch back, and the thread returns to where
+    # it was, the frame the motion ended on, rather than to its top.
+    page.set_viewport_size({"width": 1280, "height": 420})
+    page.evaluate("scrollTo({top: 50, behavior: 'instant'})")
+    page.wait_for_function("scrollY === 50")
+    drawn = tab.bounding_box()
+    assert drawn
+    general.click()
+    page.wait_for_timeout(300)
+    page.mouse.click(drawn["x"] + drawn["width"] / 2, drawn["y"] + drawn["height"] / 2)
+    assert len(finished(5)) == 5
+    expect(page.locator("html[data-ai-chat]")).to_have_count(1)
+    assert page.evaluate("scrollY") == 50
+    cdp.send("Animation.setPlaybackRate", {"playbackRate": 1})
+    cdp.detach()
+    page.set_viewport_size({"width": 1280, "height": 900})
     # Escape answers at once, without a transition.
     page.keyboard.press("Escape")
     expect_results()
-    assert len(page.evaluate("switches")) == 4
+    assert len(page.evaluate("switches")) == 5
 
     # Reduced motion keeps only the page's fade: nothing is named.
     page.emulate_media(reduced_motion="reduce")
     tab.click()
-    faded = finished(5)[4]
+    faded = finished(6)[5]
     assert faded["mode"] == "fade" and faded["names"] == [], faded
     expect(page.locator("html[data-ai-chat]")).to_have_count(1)
     page.keyboard.press("Escape")
