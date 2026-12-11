@@ -202,27 +202,101 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
   let focusWhenReady = false;
   let busy = false;
   let saved = null;
+  // What the page shows: the saved state behind its chat layout, or null for
+  // results. It lags `saved` while a switch that turned back is still on screen.
+  let shown = null;
   let chatScroll = 0;
   const active = () => saved !== null;
 
-  // Switching modes reflows the whole page. A crossfade keeps that from reading
-  // as a jump; the mode state itself changes synchronously so a second click or
-  // keypress during the fade cannot enter or leave twice.
+  // Switching modes reflows the whole page. A view transition carries the panel's
+  // header and first answer from one layout to the other while the rest of the
+  // page steps aside (chat-mode.css has the choreography). The mode itself changes
+  // synchronously, so a second click or key cannot enter or leave twice, and a
+  // switch still on screen turns back from where it is instead of starting over.
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  function swap(apply) {
-    if (document.startViewTransition && !reducedMotion.matches) document.startViewTransition(apply);
-    else apply();
+  const header = panel.querySelector(".ai-overview-header");
+  let switching = null;
+  function onScreen(element) {
+    const box = element.getBoundingClientRect();
+    return box.height > 0 && box.bottom > 0 && box.top < window.innerHeight;
+  }
+  function swap(apply, direction, {instant = false} = {}) {
+    if (switching) switching.turn(apply, instant);
+    else if (instant || !document.startViewTransition) apply();
+    else switching = start(apply, direction);
+  }
+  function start(apply, direction) {
+    // The panel travels only between two places on screen; otherwise, and under
+    // reduced motion, the page fades from one layout to the other.
+    const travel = !reducedMotion.matches && onScreen(header);
+    root.classList.add("ai-chat-switch");
+    root.dataset.aiChatSwitch = travel ? direction : "fade";
+    // Answers set each block's direction from its text; the first one decides
+    // which side the travelling answer is pinned to.
+    const text = turns.querySelector(":scope > article > .ai-answer > *") || turns;
+    root.dataset.aiChatSwitchText = getComputedStyle(text).direction;
+    const run = {back: false, pending: null, instant: false, animations: null, hold: null, turns: 0};
+    run.transition = document.startViewTransition(() => {
+      apply();
+      if (travel && !onScreen(header)) root.dataset.aiChatSwitch = "fade";
+    });
+    run.transition.ready.then(() => {
+      run.animations = document.getAnimations().filter(animation =>
+        animation.effect?.target === root && animation.effect.pseudoElement?.startsWith("::view-transition"));
+      if (run.back) reverse(run);
+    }, () => {});
+    run.transition.finished.finally(() => {
+      // Skipped before it could turn back, the switch still reaches the page.
+      run.pending?.();
+      run.pending = null;
+      run.hold?.cancel();
+      if (switching !== run) return;
+      switching = null;
+      root.classList.remove("ai-chat-switch");
+      delete root.dataset.aiChatSwitch;
+      delete root.dataset.aiChatSwitchText;
+    });
+    // Turning back plays the same motion in reverse from the frame on screen; the
+    // page itself changes once the motion is back where it started.
+    run.turn = (apply, instant) => {
+      run.back = !run.back;
+      run.pending = run.back ? apply : null;
+      run.instant = instant;
+      if (run.animations) reverse(run);
+    };
+    return run;
+  }
+  function reverse(run) {
+    const turn = ++run.turns;
+    run.animations.forEach(animation => {
+      animation.reverse();
+      if (run.instant) animation.finish();
+    });
+    // Holds the transition open until the page matches the frame it ends on; a
+    // second, far longer than any switch, so a page never stays held.
+    run.hold ??= root.animate([{opacity: 1}, {opacity: 1}], {pseudoElement: "::view-transition", duration: 1000});
+    run.hold.currentTime = 0;
+    Promise.all(run.animations.map(animation => animation.finished)).then(() => {
+      if (turn !== run.turns) return;
+      const apply = run.pending;
+      run.pending = null;
+      apply?.();
+      run.hold.cancel();
+      run.hold = null;
+    }, () => {});
   }
 
   function enter({fromHistory = false} = {}) {
     if (active()) return;
-    saved = {
+    // A switch turned back before it left the chat layout keeps what it saved.
+    saved = shown || {
       scroll: window.scrollY,
       selected: [...row.querySelectorAll(".selected")],
       expanded: panel.dataset.expanded === "true",
       collapsed: panelFolded(),
       turns: turns.childElementCount,
     };
+    const state = saved;
     if (!fromHistory) {
       focusWhenReady = !canFollowUp || busy;
       history.pushState({...history.state, [HISTORY_KEY]: true}, "");
@@ -233,7 +307,8 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     // Entered mid-answer: its suggestions can be written while it finishes.
     if (busy) suggestAhead?.();
     swap(() => {
-      saved.selected.forEach(button => button.classList.remove("selected"));
+      shown = state;
+      state.selected.forEach(button => button.classList.remove("selected"));
       tab.classList.add("selected");
       tab.setAttribute("aria-pressed", "true");
       root.dataset.aiChat = "true";
@@ -245,16 +320,17 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
       // Forward returns to where the thread was left; a fresh entry starts at its top.
       window.scrollTo({top: fromHistory ? chatScroll : 0, behavior: "instant"});
       if (!fromHistory) focusComposer();
-    });
+    }, "enter");
   }
 
-  function exit({fromHistory = false} = {}) {
+  function exit({fromHistory = false, instant = false} = {}) {
     if (!active()) return;
     const previous = saved;
     saved = null;
     focusWhenReady = false;
-    chatScroll = window.scrollY;
+    if (shown) chatScroll = window.scrollY;
     swap(() => {
+      shown = null;
       tab.classList.remove("selected");
       tab.setAttribute("aria-pressed", "false");
       previous.selected.forEach(button => button.classList.add("selected"));
@@ -266,11 +342,23 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
       expand(unchanged ? previous.expanded : true);
       if (unchanged && previous.collapsed) foldPanel(true);
       window.scrollTo({top: previous.scroll, behavior: "instant"});
-    });
+    }, "exit", {instant});
     if (!fromHistory && history.state?.[HISTORY_KEY]) history.back();
   }
 
   tab.addEventListener("click", () => (active() ? exit() : enter()));
+  // While a switch is on screen, Chromium gives every click to the page's root
+  // rather than to what is under the pointer. The category row holds still
+  // through the switch, so a click on one of its buttons is passed on to it:
+  // General or Chat can turn the switch back.
+  root.addEventListener("click", event => {
+    if (!switching || event.target !== root) return;
+    const button = [...row.querySelectorAll("button")].find(candidate => {
+      const box = candidate.getBoundingClientRect();
+      return event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom;
+    });
+    button?.click();
+  });
   // The previously selected category (General) leaves chat mode instead of searching again.
   row.addEventListener("click", event => {
     const button = event.target.closest("button");
@@ -285,7 +373,8 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     if (!panel.contains(event.target) && event.target.closest?.("input, textarea, select, [contenteditable]")) return;
     event.preventDefault();
     event.stopPropagation();
-    exit();
+    // A key press is answered at once, without the switch's motion.
+    exit({instant: true});
   }, true);
   window.addEventListener("popstate", event => {
     if (event.state?.[HISTORY_KEY]) enter({fromHistory: true});
@@ -298,7 +387,7 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
   }
 
   return {
-    // Whether chatting, as of the latest switch; the page catches up after a crossfade.
+    // Whether chatting, as of the latest switch; the page catches up when its motion ends.
     active,
     update(state) {
       canFollowUp = state.canFollowUp;

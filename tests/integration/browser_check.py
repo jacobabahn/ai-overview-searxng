@@ -574,11 +574,12 @@ def main() -> None:
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.screenshot(path=str(output / f"overview-stacked-{scheme}.png"), full_page=True)
         check_chat_mode(page, output)
+        check_chat_switch(page)
         check_simple_options(page, output)
         assert not errors, errors
         browser.close()
     print(
-        "Browser checks passed: generation, citations, fresh-search follow-up, chat mode, mobile, collapse, XSS, activation, empty/error states, cancellation, center alignment, right-to-left."
+        "Browser checks passed: generation, citations, fresh-search follow-up, chat mode, chat switch, mobile, collapse, XSS, activation, empty/error states, cancellation, center alignment, right-to-left."
     )
 
 
@@ -825,6 +826,110 @@ def check_chat_mode(page: Page, output: Path) -> None:
     expect(page.locator("html[data-ai-chat]")).to_have_count(1)
     expect(panel.locator(".ai-follow-up")).to_be_hidden()
     page.get_by_role("button", name="Stop generating", exact=True).click()
+
+
+def check_chat_switch(page: Page) -> None:
+    """Switching to chat and back is a view transition of the panel's own parts."""
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.emulate_media(color_scheme="light", reduced_motion="no-preference")
+    page.goto("http://127.0.0.1:8899/search?q=why+is+the+sky+blue%3F")
+    tab = page.locator("#ai-chat-tab")
+    general = page.locator('#categories_container button[name="category_general"]')
+    panel = page.locator(".ai-overview")
+    expect(panel.locator(".ai-follow-up")).to_be_visible(timeout=20000)
+    # Each switch records its mode and every view-transition name in the page, as it
+    # starts and once it has finished and cleaned up.
+    page.evaluate("""() => {
+      window.switches = [];
+      const root = document.documentElement;
+      const named = () => [...document.querySelectorAll('body *')]
+        .map(element => getComputedStyle(element).viewTransitionName).filter(name => name !== 'none').sort();
+      const start = document.startViewTransition.bind(document);
+      document.startViewTransition = update => {
+        const record = {mode: root.dataset.aiChatSwitch, names: named()};
+        window.switches.push(record);
+        const transition = start(update);
+        transition.finished.then(() => setTimeout(() => {
+          record.after = {scoped: root.classList.contains('ai-chat-switch') || 'aiChatSwitch' in root.dataset, names: named()};
+        }));
+        return transition;
+      };
+    }""")
+
+    def finished(count: int) -> list[dict]:
+        page.wait_for_function(
+            "n => switches.length === n && switches.every(s => s.after)", arg=count
+        )
+        return page.evaluate("switches")
+
+    def expect_results() -> None:
+        expect(page.locator("html[data-ai-chat]")).to_have_count(0)
+        expect(tab).to_have_attribute("aria-pressed", "false")
+        expect(general).to_have_class("category category_button selected")
+        expect(page.locator("#urls")).to_be_visible()
+
+    travelling = [
+        "ai-chat-answer",
+        "ai-chat-copy",
+        "ai-chat-panel",
+        "ai-chat-settings",
+        "ai-chat-title",
+    ]
+    tab.click()
+    entered = finished(1)[0]
+    # Only the panel's parts are named, and only while the switch runs.
+    assert entered["mode"] == "enter" and entered["names"] == travelling, entered
+    assert entered["after"] == {"scoped": False, "names": []}, entered
+    expect(page.locator("html[data-ai-chat]")).to_have_count(1)
+    general.click()
+    left = finished(2)[1]
+    assert (
+        left["mode"] == "exit" and left["names"] == travelling and left["after"]["names"] == []
+    ), left
+    expect_results()
+
+    # General clicked mid-switch turns the same switch back: no second transition,
+    # and the page ends on the results with General selected. The page's animations
+    # run at a tenth of their speed, so each click lands while the switch is moving.
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Animation.enable")
+    cdp.send("Animation.setPlaybackRate", {"playbackRate": 0.1})
+    box = general.bounding_box()
+    assert box
+    tab.click()
+    page.wait_for_timeout(300)
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    assert len(finished(3)) == 3
+    expect_results()
+    expect(panel.locator(".ai-chat-query")).to_have_count(0)
+    assert page.evaluate("history.state?.aiOverviewChat") in (None, False)
+    # Chat clicked mid-way back turns it around again and lands in chat.
+    tab.click()
+    page.wait_for_timeout(600)
+    box = tab.bounding_box()
+    assert box
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_timeout(300)
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    assert len(finished(4)) == 4
+    cdp.send("Animation.setPlaybackRate", {"playbackRate": 1})
+    cdp.detach()
+    expect(page.locator("html[data-ai-chat]")).to_have_count(1)
+    expect(tab).to_have_attribute("aria-pressed", "true")
+    expect(general).not_to_have_class("selected")
+    # Escape answers at once, without a transition.
+    page.keyboard.press("Escape")
+    expect_results()
+    assert len(page.evaluate("switches")) == 4
+
+    # Reduced motion keeps only the page's fade: nothing is named.
+    page.emulate_media(reduced_motion="reduce")
+    tab.click()
+    faded = finished(5)[4]
+    assert faded["mode"] == "fade" and faded["names"] == [], faded
+    expect(page.locator("html[data-ai-chat]")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect_results()
 
 
 # The text node's first and last visible characters, as [left, right] pairs.
