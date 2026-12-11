@@ -298,11 +298,13 @@ function mount(panel) {
   document.addEventListener("focusin", event => {
     if (!options.hidden && !options.contains(event.target) && !optionsToggle.contains(event.target)) closeOptions();
   });
+  // Captured, so a click that its target stops (chat mode's category row does) still
+  // closes the settings in browsers that don't focus a button on click.
   document.addEventListener("click", event => {
     if (!options.hidden && !options.contains(event.target) && !optionsToggle.contains(event.target)) {
       closeOptions(options.contains(document.activeElement));
     }
-  });
+  }, true);
   document.addEventListener("keydown", event => {
     if (event.key === "Escape" && !options.hidden) {
       event.preventDefault();

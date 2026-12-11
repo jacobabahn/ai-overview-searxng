@@ -300,9 +300,8 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     const change = run.apply;
     run.apply = null;
     change?.();
-    // Landing early, the rest of the transition is skipped. Once it has settled it
-    // must not be: skipping a finished transition on a page being left crashes
-    // Chromium's renderer.
+    // Landing early, the rest of the transition is skipped. One that has settled
+    // has nothing left to skip.
     if (!settled) run.transition.skipTransition();
     run.hold?.cancel();
     // The fades started on a turn would outlast it and hold the next switch's pictures.
