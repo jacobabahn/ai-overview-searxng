@@ -206,6 +206,8 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
   // results. It lags `saved` while a switch that turned back is still on screen.
   let shown = null;
   let chatScroll = 0;
+  // Leaving chat steps back past its history entry, and that step arrives later.
+  let steppingBack = false;
   const active = () => saved !== null;
 
   // Switching modes reflows the whole page. A view transition carries the panel's
@@ -331,7 +333,8 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     const resume = switching !== null && shown === null;
     if (!fromHistory) {
       focusWhenReady = !canFollowUp || busy;
-      history.pushState({...history.state, [HISTORY_KEY]: true}, "");
+      // Back in before the step back arrived: the entry is pushed again once it has.
+      if (!steppingBack) history.pushState({...history.state, [HISTORY_KEY]: true}, "");
       // The chat entry restores its own scroll position: the host theme scrolls
       // smoothly, and the browser's restoration would glide across the reflow.
       history.scrollRestoration = "manual";
@@ -375,23 +378,29 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
       if (unchanged && previous.collapsed) foldPanel(true);
       window.scrollTo({top: previous.scroll, behavior: "instant"});
     }, "exit", {instant});
-    if (!fromHistory && history.state?.[HISTORY_KEY]) history.back();
+    if (!fromHistory && history.state?.[HISTORY_KEY] && !steppingBack) {
+      steppingBack = true;
+      history.back();
+    }
   }
 
   tab.addEventListener("click", () => (active() ? exit() : enter()));
   // While a switch is on screen, Chromium gives every click to the page's root
   // rather than to what is under the pointer. A click on the category row, where
   // it is drawn (on the old page while that is the picture on top, otherwise on
-  // the new one), is passed on to its button: General or Chat can turn the switch back.
+  // the new one), is passed on to its button when that turns the switch back:
+  // Chat, or the category chat returns to while chat is still the mode.
   function boxes() {
     return [...row.querySelectorAll("button")].map(button => ({button, box: button.getBoundingClientRect()}));
   }
   root.addEventListener("click", event => {
     if (!switching || event.target !== root) return;
-    const old = Number(getComputedStyle(root, "::view-transition-old(root)").opacity) >= 0.5;
+    // Until the transition is ready the old page is what is on screen, and its
+    // pictures can't be read yet: Chromium's renderer crashes on that read.
+    const old = !switching.moves || Number(getComputedStyle(root, "::view-transition-old(root)").opacity) >= 0.5;
     const hit = (old ? switching.row : boxes()).find(({box}) =>
       event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom);
-    hit?.button.click();
+    if (hit && (hit.button === tab || (active() && saved.selected.includes(hit.button)))) hit.button.click();
   });
   // The previously selected category (General) leaves chat mode instead of searching again.
   row.addEventListener("click", event => {
@@ -411,6 +420,11 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     exit({instant: true});
   }, true);
   window.addEventListener("popstate", event => {
+    if (steppingBack) {
+      steppingBack = false;
+      if (active()) history.pushState({...history.state, [HISTORY_KEY]: true}, "");
+      return;
+    }
     // A browser that animated the step itself (a back swipe) has already shown it.
     const instant = event.hasUAVisualTransition === true;
     if (event.state?.[HISTORY_KEY]) enter({fromHistory: true, instant});
