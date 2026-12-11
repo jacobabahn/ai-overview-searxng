@@ -8,7 +8,7 @@
          {% if follow_up_suggestions %}data-suggest-endpoint="{{ url_for('ai_overview.suggest') }}"{% endif %}
          data-profile="{{ profile }}" data-model="{{ model }}">
   <header class="ai-overview-header">
-    <h2><span class="ai-sparkle" aria-hidden="true">✦</span>AI Summary</h2>
+    <h2><span class="ai-sparkle" aria-hidden="true"><svg viewBox="-12 -12 24 24"><path d="M0-12C0-5.4 5.4 0 12 0 5.4 0 0 5.4 0 12 0 5.4-5.4 0-12 0-5.4 0 0-5.4 0-12Z"/></svg></span>AI Summary</h2>
     <div class="ai-header-actions">
       <div class="ai-generation-action">
         <button type="button" class="ai-stop" aria-label="Stop generating" title="Stop generating" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>

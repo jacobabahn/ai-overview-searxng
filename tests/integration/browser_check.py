@@ -46,7 +46,7 @@ def main() -> None:
         page.unroute("**/ai-overview/models")
         expect(panel.get_by_label("Overview model")).to_be_enabled()
         expect(panel.locator(".ai-answer a")).to_have_count(2)
-        expect(panel.locator("h2")).to_have_text("✦AI Summary")
+        expect(panel.locator("h2")).to_have_text("AI Summary")
         expect(panel.locator(".ai-provenance")).to_have_text("Based on search snippets")
         expect(panel.locator(".ai-provenance")).to_be_hidden()
         expect(panel.locator(".ai-more")).to_be_hidden()
@@ -261,6 +261,17 @@ def main() -> None:
             page.locator(".ai-sparkle").evaluate("el => getComputedStyle(el).animationName")
             == "ai-sparkle-turn, ai-sparkle-breathe"
         )
+        # The mark turns about the star's centre: it is drawn, not a font's glyph, and
+        # the drawing fills the turning box, so a quarter turn looks the same.
+        mark = page.locator(".ai-sparkle").evaluate(
+            """el => { el.style.animation = 'none'; const box = el.getBoundingClientRect();
+              const art = el.querySelector('svg').getBoundingClientRect(); el.style.animation = '';
+              return {text: el.textContent.trim(), viewBox: el.querySelector('svg').getAttribute('viewBox'),
+                      offset: Math.max(...['x', 'y', 'width', 'height'].map(k => Math.abs(box[k] - art[k])))}; }"""
+        )
+        assert (
+            mark["text"] == "" and mark["viewBox"] == "-12 -12 24 24" and mark["offset"] < 0.01
+        ), mark
         page.get_by_role("button", name="Stop generating", exact=True).click()
         # Stopped, the mark finishes its breath and quarter turn rather than snapping.
         page.wait_for_function(

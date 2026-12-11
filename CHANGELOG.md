@@ -33,7 +33,7 @@ All notable changes to this project are documented here. The format follows
 - On phones the settings sheet spans the panel, and it grows from its toggle.
 - The Sources summary is a 44px target, chips have a larger touch area, and text
   buttons, chips, and the Sources summary answer the press.
-- The activity mark turns steadily and settles when an answer ends.
+- The activity mark turns steadily and settles when an answer ends. It is now a drawn star centred on its turn, so it no longer jumps as each turn restarts or when it stops.
 - A clicked citation flashes its source instead of leaving an outline; keyboard
   focus keeps the outline.
 - Reduced motion keeps short fades instead of switching every transition off.
