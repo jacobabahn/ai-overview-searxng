@@ -828,6 +828,26 @@ def check_chat_mode(page: Page, output: Path) -> None:
     page.get_by_role("button", name="Stop generating", exact=True).click()
 
 
+# Each switch records its mode and every view-transition name in the page, as it
+# starts and once it has finished and cleaned up.
+RECORD_SWITCHES = """() => {
+  window.switches = [];
+  const root = document.documentElement;
+  const named = () => [...document.querySelectorAll('body *')]
+    .map(element => getComputedStyle(element).viewTransitionName).filter(name => name !== 'none').sort();
+  const start = document.startViewTransition.bind(document);
+  document.startViewTransition = update => {
+    const record = {mode: root.dataset.aiChatSwitch, names: named()};
+    window.switches.push(record);
+    const transition = start(update);
+    transition.finished.then(() => setTimeout(() => {
+      record.after = {scoped: root.classList.contains('ai-chat-switch') || 'aiChatSwitch' in root.dataset, names: named()};
+    }));
+    return transition;
+  };
+}"""
+
+
 def check_chat_switch(page: Page) -> None:
     """Switching to chat and back is a view transition of the panel's own parts."""
     page.set_viewport_size({"width": 1280, "height": 900})
@@ -837,24 +857,7 @@ def check_chat_switch(page: Page) -> None:
     general = page.locator('#categories_container button[name="category_general"]')
     panel = page.locator(".ai-overview")
     expect(panel.locator(".ai-follow-up")).to_be_visible(timeout=20000)
-    # Each switch records its mode and every view-transition name in the page, as it
-    # starts and once it has finished and cleaned up.
-    page.evaluate("""() => {
-      window.switches = [];
-      const root = document.documentElement;
-      const named = () => [...document.querySelectorAll('body *')]
-        .map(element => getComputedStyle(element).viewTransitionName).filter(name => name !== 'none').sort();
-      const start = document.startViewTransition.bind(document);
-      document.startViewTransition = update => {
-        const record = {mode: root.dataset.aiChatSwitch, names: named()};
-        window.switches.push(record);
-        const transition = start(update);
-        transition.finished.then(() => setTimeout(() => {
-          record.after = {scoped: root.classList.contains('ai-chat-switch') || 'aiChatSwitch' in root.dataset, names: named()};
-        }));
-        return transition;
-      };
-    }""")
+    page.evaluate(RECORD_SWITCHES)
 
     def finished(count: int) -> list[dict]:
         page.wait_for_function(
@@ -969,11 +972,69 @@ def check_chat_switch(page: Page) -> None:
     assert page.url == url and page.evaluate("history.state?.aiOverviewChat") in (None, False)
     assert not crashed
 
+    # A click that arrives the moment a turned-back switch lands (here, as the page
+    # returns to the results) is a fresh click: it enters chat, and the next leaves.
+    chat_box = tab.bounding_box()
+    assert chat_box
+    at = [chat_box["x"] + chat_box["width"] / 2, chat_box["y"] + chat_box["height"] / 2]
+    landing_click = """([x, y]) => {
+      const observer = new MutationObserver(() => {
+        if (document.documentElement.dataset.aiChat) return;
+        observer.disconnect();
+        const init = {bubbles: true, cancelable: true, clientX: x, clientY: y, view: window};
+        document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('click', init));
+      });
+      observer.observe(document.documentElement, {attributeFilter: ['data-ai-chat']});
+    }"""
+    slow = page.context.new_cdp_session(page)
+    slow.send("Animation.enable")
+    for turn_back in ("general", "escape"):
+        slow.send("Animation.setPlaybackRate", {"playbackRate": 0.1})
+        tab.click()
+        page.wait_for_timeout(300)
+        page.evaluate(landing_click, at)
+        if turn_back == "escape":
+            page.keyboard.press("Escape")
+        else:
+            box = general.bounding_box()
+            assert box
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.wait_for_function("document.documentElement.dataset.aiChat === 'true'")
+        page.wait_for_function(settled)
+        slow.send("Animation.setPlaybackRate", {"playbackRate": 1})
+        expect_chat()
+        tab.click()
+        page.wait_for_function(settled)
+        expect_results()
+
+    # Another category clicked during a switch isn't lost: the switch lands where it
+    # is and the category searches, as it does at rest. The fixture has only
+    # General, so an Images button is added with SearXNG's markup; with no engines
+    # behind it, SearXNG's script sends the search without naming it, so the check
+    # is that the search is sent.
+    page.evaluate("""() => document.getElementById('categories_container').insertAdjacentHTML('beforeend',
+      '<button type="submit" name="category_images" class="category category_button">images</button>')""")
+    images = page.locator('#categories_container button[name="category_images"]')
+    box = images.bounding_box()
+    assert box
+    slow.send("Animation.setPlaybackRate", {"playbackRate": 0.1})
+    tab.click()
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.documentElement.classList.contains('ai-chat-switch')")
+    with page.expect_request(
+        lambda request: request.is_navigation_request() and "/search" in request.url
+    ):
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    slow.send("Animation.setPlaybackRate", {"playbackRate": 1})
+    slow.detach()
+    page.goto("http://127.0.0.1:8899/search?q=why+is+the+sky+blue%3F")
+    expect(panel.locator(".ai-follow-up")).to_be_visible(timeout=20000)
+    page.evaluate(RECORD_SWITCHES)
+
     # Reduced motion keeps only the page's fade: nothing is named.
     page.emulate_media(reduced_motion="reduce")
-    count = len(page.evaluate("switches"))
     tab.click()
-    faded = finished(count + 1)[count]
+    faded = finished(1)[0]
     assert faded["mode"] == "fade" and faded["names"] == [], faded
     expect(page.locator("html[data-ai-chat]")).to_have_count(1)
     page.keyboard.press("Escape")
