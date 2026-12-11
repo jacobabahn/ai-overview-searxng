@@ -37,6 +37,10 @@ All notable changes to this project are documented here. The format follows
 - A clicked citation flashes its source instead of leaving an outline; keyboard
   focus keeps the outline.
 - Reduced motion keeps short fades instead of switching every transition off.
+- Entering and leaving chat mode moves the panel's header and first answer to
+  their new place while the rest of the page steps aside, instead of
+  crossfading two whole layouts. Clicking General or Chat mid-switch turns it
+  back from where it is; Escape leaves chat at once.
 - Forced-colors mode keeps the Sources and model chevrons and the error icon.
 
 ### Fixed

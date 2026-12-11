@@ -180,3 +180,53 @@ html[data-ai-chat] #answers:has(.ai-overview) > .answer + .answer { margin-block
   }
   .ai-overview[data-chat="true"] .ai-follow-up { max-inline-size: 40rem; box-sizing: border-box; }
 }
+
+/* Switching modes (chat-mode.js) runs a view transition whose names and rules
+   exist only while html.ai-chat-switch is set; nothing of the host's is named.
+   The panel is the one object on both layouts, so it leads: its title, header
+   buttons and first answer travel from one spot to the other in 280ms on the
+   panel's curve (--ai-ease, written out: these pseudo-elements sit outside the
+   panel), and the answer's box opens or folds like Show full answer. What only
+   one layout has gets out of the way around that move: it leaves in the first
+   100ms, and what arrives fades in from 60ms, when the leaving parts are nearly
+   gone, so the two layouts never sit on top of each other. The host's page is
+   the same in both and holds still: the old page lies over the new one and
+   fades out, which leaves identical pixels (search bar, tabs) unchanged.
+   Leaving chat, the results arrive on that same 60ms beat. */
+html.ai-chat-switch::view-transition { pointer-events: none; }
+html.ai-chat-switch:not([data-ai-chat-switch="fade"]) .ai-overview { view-transition-name: ai-chat-panel; }
+html.ai-chat-switch:not([data-ai-chat-switch="fade"]) .ai-overview .ai-overview-header h2 { view-transition-name: ai-chat-title; }
+html.ai-chat-switch:not([data-ai-chat-switch="fade"]) .ai-overview .ai-generation-action { view-transition-name: ai-chat-copy; }
+html.ai-chat-switch:not([data-ai-chat-switch="fade"]) .ai-overview .ai-options-toggle { view-transition-name: ai-chat-settings; }
+html.ai-chat-switch:not([data-ai-chat-switch="fade"]) .ai-overview .ai-turns > article:first-child > .ai-answer { view-transition-name: ai-chat-answer; }
+
+html.ai-chat-switch::view-transition-group(*) { animation-duration: 280ms; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); }
+html.ai-chat-switch::view-transition-old(root) { z-index: 1; mix-blend-mode: normal; animation: ai-chat-leave 100ms ease-out both; }
+html.ai-chat-switch::view-transition-new(root) { mix-blend-mode: normal; animation: none; }
+html.ai-chat-switch[data-ai-chat-switch="exit"]::view-transition-old(root) { animation: ai-chat-leave 200ms ease-out 60ms both; }
+/* The rest of the panel rides along with it, unscaled and pinned to its start
+   corner, and changes over without overlapping. */
+html.ai-chat-switch::view-transition-old(ai-chat-panel),
+html.ai-chat-switch::view-transition-new(ai-chat-panel) { inline-size: auto; block-size: auto; mix-blend-mode: normal; }
+html.ai-chat-switch::view-transition-old(ai-chat-panel) { animation: ai-chat-leave 100ms ease-out both; }
+html.ai-chat-switch::view-transition-new(ai-chat-panel) { animation: ai-chat-arrive 200ms ease-out 60ms both; }
+/* The answer keeps its size and is uncovered or covered, top to bottom, by its
+   moving box. Its text is pinned to the side it reads from (chat-mode.js sets
+   that), and the chat column can wrap it differently, so its two pictures cross
+   over quickly, together with the parts that leave. */
+html.ai-chat-switch::view-transition-group(ai-chat-answer) { overflow: visible clip; }
+html.ai-chat-switch::view-transition-old(ai-chat-answer),
+html.ai-chat-switch::view-transition-new(ai-chat-answer) { inline-size: auto; block-size: auto; mix-blend-mode: plus-lighter; }
+html.ai-chat-switch[data-ai-chat-switch-text="ltr"]::view-transition-old(ai-chat-answer),
+html.ai-chat-switch[data-ai-chat-switch-text="ltr"]::view-transition-new(ai-chat-answer) { left: 0; right: auto; }
+html.ai-chat-switch[data-ai-chat-switch-text="rtl"]::view-transition-old(ai-chat-answer),
+html.ai-chat-switch[data-ai-chat-switch-text="rtl"]::view-transition-new(ai-chat-answer) { left: auto; right: 0; }
+html.ai-chat-switch::view-transition-old(ai-chat-answer) { animation: ai-chat-leave 100ms ease-out both; }
+html.ai-chat-switch::view-transition-new(ai-chat-answer) { animation: ai-chat-arrive 100ms ease-out both; }
+/* A part shown on one side only (the answer of a folded panel) leaves or arrives with the rest. */
+html.ai-chat-switch::view-transition-old(*):only-child { animation: ai-chat-leave 100ms ease-out both; }
+html.ai-chat-switch::view-transition-new(*):only-child { animation: ai-chat-arrive 200ms ease-out 60ms both; }
+/* Without travel (reduced motion, or a panel off screen at either end) the page fades. */
+html.ai-chat-switch[data-ai-chat-switch="fade"]::view-transition-old(*) { animation: ai-chat-leave 150ms ease-out both; }
+@keyframes ai-chat-leave { to { opacity: 0; } }
+@keyframes ai-chat-arrive { from { opacity: 0; } }

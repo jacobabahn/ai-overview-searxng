@@ -276,6 +276,19 @@ not wrapped, and the sheet and arriving content use short opacity fades. Colour
 changes stay, the citation flash among them; icon buttons keep their instant
 press.
 
+Entering or leaving chat mode is a view transition of the panel's own parts
+(`chat-mode.js`, with the choreography in `chat-mode.css`). Its names and rules
+apply only while `html.ai-chat-switch` is set, and none is given to SearXNG's
+elements. The panel's title, Copy and settings buttons, and first answer travel
+from one layout to the other in 280 ms on `--ai-ease`, and the answer's box
+opens or folds as it goes. What only one layout shows leaves in the first
+100 ms, and what arrives fades in from 60 ms, so the layouts never overlap. The
+host page is identical in both and holds still. A switch that is still moving
+turns back from where it is when General or Chat is clicked again, and the page
+changes once it has returned. Escape leaves at once. Where the panel is off
+screen at either end, and under reduced motion, the page only fades (150 ms).
+Browsers without view transitions switch instantly.
+
 Text buttons, the Sources summary, and citation chips answer the press, not only
 the release; on touch screens chips have a larger hit area than their drawn
 shape. In forced-colors mode the icons drawn as masks (the Sources and model
