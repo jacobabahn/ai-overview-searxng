@@ -215,6 +215,9 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
   // switch still on screen turns back from where it is instead of starting over.
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const header = panel.querySelector(".ai-overview-header");
+  // The switch's fades (chat-mode.css) and their curve.
+  const FADES = new Set(["ai-chat-leave", "ai-chat-arrive", "ai-chat-blur-leave", "ai-chat-blur-arrive"]);
+  const FADE_EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
   let switching = null;
   function onScreen(element) {
     const box = element.getBoundingClientRect();
@@ -235,14 +238,22 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
     // which side the travelling answer is pinned to.
     const text = turns.querySelector(":scope > article > .ai-answer > *") || turns;
     root.dataset.aiChatSwitchText = getComputedStyle(text).direction;
-    const run = {back: false, pending: null, instant: false, animations: null, hold: null, turns: 0};
+    const run = {back: false, pending: null, instant: false, moves: null, fades: null, hold: null, turns: 0};
+    // Where the category row is drawn while the old page is the picture on top.
+    run.row = boxes();
     run.transition = document.startViewTransition(() => {
       apply();
       if (travel && !onScreen(header)) root.dataset.aiChatSwitch = "fade";
     });
     run.transition.ready.then(() => {
-      run.animations = document.getAnimations().filter(animation =>
+      const animations = document.getAnimations().filter(animation =>
         animation.effect?.target === root && animation.effect.pseudoElement?.startsWith("::view-transition"));
+      run.moves = animations.filter(animation => !FADES.has(animation.animationName));
+      run.fades = animations.filter(animation => FADES.has(animation.animationName)).map(animation => {
+        const [from, to] = animation.effect.getKeyframes().map(({opacity, filter}) =>
+          (filter === undefined ? {opacity} : {opacity, filter}));
+        return {animation, from, to, pseudo: animation.effect.pseudoElement, quick: animation.animationName.includes("blur")};
+      });
       if (run.back) reverse(run);
     }, () => {});
     run.transition.finished.finally(() => {
@@ -250,6 +261,8 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
       run.pending?.();
       run.pending = null;
       run.hold?.cancel();
+      // The fades started on a turn would outlast it and hold the next switch's pictures.
+      run.fades?.forEach(fade => fade.animation.cancel());
       if (switching !== run) return;
       switching = null;
       root.classList.remove("ai-chat-switch");
@@ -262,21 +275,36 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
       run.back = !run.back;
       run.pending = run.back ? apply : null;
       run.instant = instant;
-      if (run.animations) reverse(run);
+      if (run.moves) reverse(run);
     };
     return run;
   }
   function reverse(run) {
     const turn = ++run.turns;
-    run.animations.forEach(animation => {
+    // The travel runs back on its own curve, which is soft at both ends.
+    run.moves.forEach(animation => {
       animation.reverse();
       if (run.instant) animation.finish();
+    });
+    // A fade played backwards would ease in, so each starts again from where it
+    // is, on the same ease-out and with the same beat as going forward: what
+    // goes leaves in 100ms, and what returns arrives from 60ms.
+    const now = run.fades.map(fade => getComputedStyle(root, fade.pseudo));
+    run.fades.forEach((fade, index) => {
+      const target = run.back ? fade.from : fade.to;
+      const from = {opacity: now[index].opacity, ...(target.filter !== undefined && {filter: now[index].filter})};
+      const arriving = Number(target.opacity) > Number(from.opacity);
+      const timing = root.dataset.aiChatSwitch === "fade" ? {duration: 150, delay: 0}
+        : fade.quick || !arriving ? {duration: 100, delay: 0} : {duration: 200, delay: 60};
+      fade.animation.cancel();
+      fade.animation = root.animate([from, target], {pseudoElement: fade.pseudo, easing: FADE_EASE, fill: "both", ...timing});
+      if (run.instant) fade.animation.finish();
     });
     // Holds the transition open until the page matches the frame it ends on; a
     // second, far longer than any switch, so a page never stays held.
     run.hold ??= root.animate([{opacity: 1}, {opacity: 1}], {pseudoElement: "::view-transition", duration: 1000});
     run.hold.currentTime = 0;
-    Promise.all(run.animations.map(animation => animation.finished)).then(() => {
+    Promise.all([...run.moves, ...run.fades.map(fade => fade.animation)].map(animation => animation.finished)).then(() => {
       if (turn !== run.turns) return;
       const apply = run.pending;
       run.pending = null;
@@ -297,6 +325,8 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
       turns: turns.childElementCount,
     };
     const state = saved;
+    // Turning back a switch that is leaving chat returns to the thread where it was.
+    const resume = switching !== null && shown === null;
     if (!fromHistory) {
       focusWhenReady = !canFollowUp || busy;
       history.pushState({...history.state, [HISTORY_KEY]: true}, "");
@@ -318,7 +348,7 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
       annotate();
       if (canFollowUp && !busy) offerSuggestions();
       // Forward returns to where the thread was left; a fresh entry starts at its top.
-      window.scrollTo({top: fromHistory ? chatScroll : 0, behavior: "instant"});
+      window.scrollTo({top: fromHistory || resume ? chatScroll : 0, behavior: "instant"});
       if (!fromHistory) focusComposer();
     }, "enter", {instant});
   }
@@ -348,16 +378,18 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
 
   tab.addEventListener("click", () => (active() ? exit() : enter()));
   // While a switch is on screen, Chromium gives every click to the page's root
-  // rather than to what is under the pointer. The category row holds still
-  // through the switch, so a click on one of its buttons is passed on to it:
-  // General or Chat can turn the switch back.
+  // rather than to what is under the pointer. A click on the category row, where
+  // it is drawn (on the old page while that is the picture on top, otherwise on
+  // the new one), is passed on to its button: General or Chat can turn the switch back.
+  function boxes() {
+    return [...row.querySelectorAll("button")].map(button => ({button, box: button.getBoundingClientRect()}));
+  }
   root.addEventListener("click", event => {
     if (!switching || event.target !== root) return;
-    const button = [...row.querySelectorAll("button")].find(candidate => {
-      const box = candidate.getBoundingClientRect();
-      return event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom;
-    });
-    button?.click();
+    const old = Number(getComputedStyle(root, "::view-transition-old(root)").opacity) >= 0.5;
+    const hit = (old ? switching.row : boxes()).find(({box}) =>
+      event.clientX >= box.left && event.clientX < box.right && event.clientY >= box.top && event.clientY < box.bottom);
+    hit?.button.click();
   });
   // The previously selected category (General) leaves chat mode instead of searching again.
   row.addEventListener("click", event => {

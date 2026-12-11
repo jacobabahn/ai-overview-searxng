@@ -282,11 +282,15 @@ apply only while `html.ai-chat-switch` is set, and none is given to SearXNG's
 elements. The panel's title, Copy and settings buttons, and first answer travel
 from one layout to the other in 280 ms on `--ai-ease`, and the answer's box
 opens or folds as it goes. What only one layout shows leaves in the first
-100 ms, and what arrives fades in from 60 ms, so the layouts never overlap. The
-host page is identical in both and holds still. A switch that is still moving
-turns back from where it is when General or Chat is clicked again, and the page
-changes once it has returned. Escape, and a back swipe the browser animates
-itself, switch at once. Where the panel is off screen at either end, and under
+100 ms, and what arrives fades in from 60 ms, so the layouts never overlap; the
+answer's own two pictures cross over in 100 ms under a slight blur. The old page
+fades out over the new one, so the host's search bar and tabs hold still when
+both layouts are at the top of the page, and fade with the rest otherwise. A
+switch that is still moving turns back from where it is when General or Chat is
+clicked again: the travel plays backwards, and each fade starts again from its
+current value on the same ease-out. The page changes once the motion has
+returned, and a turned-back exit returns to the thread's scroll position.
+Escape, and a back swipe the browser animates itself, switch at once. Where the panel is off screen at either end, and under
 reduced motion, the page only fades (150 ms). Browsers without view transitions
 switch instantly.
 
