@@ -263,7 +263,9 @@ each delta re-renders the answer, so `overview.js` tracks the latest arrivals by
 their offset in the rendered text and re-wraps them with the fade already under
 way. The mark beside the title turns at a steady rate and breathes while an
 answer is on its way; when it stops, it finishes its breath and quarter turn
-instead of snapping to rest. The settings sheet grows from its toggle; opened
+instead of snapping to rest. It is an inline SVG star, symmetric about the
+centre of the box it turns in, not a font glyph, whose ink sits off-centre and
+would swing as it turns. The settings sheet grows from its toggle; opened
 sources, new turns, the composer, and chat suggestions ease in. Show full answer
 and the header's collapse control both animate the height (260 ms on
 `--ai-ease`), restarting from the current height when reversed. A clicked

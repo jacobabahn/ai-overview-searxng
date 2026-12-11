@@ -61,12 +61,22 @@
   font: inherit; font-size: 1rem; font-weight: 650; margin: 0 0 0 0.5rem; color: var(--ai-text);
 }
 /* The mark is the panel's one accent and its activity light: it turns while an
-   answer is on its way and rests when the panel is idle. */
-.ai-overview .ai-sparkle { display: inline-block; color: var(--ai-link); font-size: 1.15em; line-height: 1; }
+   answer is on its way and rests when the panel is idle. It is drawn, not a glyph:
+   a font's star sits off-centre in its box and would wobble as it turns. The
+   drawing fills the box exactly, so the box's centre, the turn's centre, is the
+   star's; an inset drawing is painted on a snapped pixel and drifts off it.
+   Centred on the line, it centres on the capitals; the margins keep the glyph's
+   advance. */
+.ai-overview .ai-sparkle {
+  display: inline-block; flex: none; width: 0.875em; height: 0.875em; margin-inline: 0.05em;
+  color: var(--ai-link);
+}
+.ai-overview .ai-sparkle svg { display: block; width: 100%; height: 100%; fill: currentColor; stroke: none; }
 .ai-overview[data-phase="waiting"] .ai-sparkle { opacity: 0.45; }
 /* The turn is steady and the breath eases, so the mark reads as working rather than
-   ticking. The four-pointed mark looks the same every quarter turn, so the turn
-   loops seamlessly and can come to rest at any quarter (overview.js settles it). */
+   ticking. The four-pointed mark is drawn symmetric about its centre, so it looks
+   the same every quarter turn: the turn loops seamlessly and can come to rest at
+   any quarter (overview.js settles it). */
 @keyframes ai-sparkle-turn { to { rotate: 180deg; } }
 @keyframes ai-sparkle-breathe { 50% { scale: 0.8; opacity: 0.6; } }
 
