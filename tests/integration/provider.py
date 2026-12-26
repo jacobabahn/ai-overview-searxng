@@ -42,7 +42,9 @@ class Handler(BaseHTTPRequestHandler):
         if "fail-stream" in messages[-1]["content"]:
             self.send_error(429)
             return
-        if "slow-stream" in messages[-1]["content"]:
+        # Only cancellation and mid-stream UI checks need time between chunks.
+        slow = "slow-stream" in messages[-1]["content"]
+        if slow:
             text *= 30
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -57,7 +59,8 @@ class Handler(BaseHTTPRequestHandler):
                 }
                 self.wfile.write(("data: " + json.dumps(value) + "\n\n").encode())
                 self.wfile.flush()
-                time.sleep(0.03)
+                if slow:
+                    time.sleep(0.03)
             self.wfile.write(b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n')
             self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):

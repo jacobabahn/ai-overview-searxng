@@ -47,10 +47,14 @@ jobs:
         run: python -m pip install uv==0.12.15
       - name: Install dependencies
         run: uv sync --locked
-      - name: Install Chromium
-        run: uv run playwright install --with-deps chromium
+      - name: Install headless Chromium and pull the fixture image
+        run: |
+          docker compose -f compose.test.yml pull &
+          pull=$!
+          uv run playwright install --with-deps --only-shell chromium
+          wait "$pull"
       - name: Integration checks
-        run: make integration
+        run: make -j2 integration
       - name: Compose logs
         if: failure()
         run: |

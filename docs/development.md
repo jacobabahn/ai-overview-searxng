@@ -44,7 +44,8 @@ make integration-down
 Compose files accept `SEARXNG_IMAGE` to test a different image version or digest.
 The default is the pinned version the examples use.
 
-CI runs `make integration` against that pinned image on every push and pull
+CI runs the main browser check alongside the other checks with
+`make -j2 integration` against that pinned image on every push and pull
 request (the `integration` job in `.github/workflows/check.yml`). A separate
 workflow, `.github/workflows/integration-latest.yml`, runs the same checks
 against `searxng/searxng:latest` weekly and on manual dispatch, so upstream
