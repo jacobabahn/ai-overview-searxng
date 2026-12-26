@@ -26,12 +26,31 @@ export async function* events(body) {
     while (true) {
       const {value, done} = await reader.read();
       buffer += done ? decoder.decode() : decoder.decode(value, {stream: true});
+      // Render adjacent text from one read together. Flush before other events
+      // and before waiting on the network, even if the next frame is partial.
+      let pending;
       let end;
       while ((end = buffer.indexOf("\n")) !== -1) {
         const line = buffer.slice(0, end).replace(/\r$/, "");
         buffer = buffer.slice(end + 1);
         if (!line) {
-          if (data.length) yield {name, data: JSON.parse(data.join("\n"))};
+          if (data.length) {
+            let value;
+            try {
+              value = JSON.parse(data.join("\n"));
+            } catch (error) {
+              if (pending) yield pending;
+              throw error;
+            }
+            if (name === "text_delta" && typeof value?.text === "string") {
+              if (pending) pending.data.text += value.text;
+              else pending = {name, data: value};
+            } else {
+              if (pending) yield pending;
+              pending = null;
+              yield {name, data: value};
+            }
+          }
           name = "message";
           data = [];
         } else if (line.startsWith("event:")) {
@@ -40,6 +59,7 @@ export async function* events(body) {
           data.push(line.slice(5).replace(/^ /, ""));
         }
       }
+      if (pending) yield pending;
       if (buffer.length > 300000 || data.join("").length > 300000) {
         throw new Error("The overview response was too large.");
       }
