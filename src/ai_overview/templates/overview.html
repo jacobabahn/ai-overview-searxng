@@ -1,5 +1,10 @@
 <link rel="stylesheet" href="{{ url_for('ai_overview.static', filename='overview.css') }}">
 {% if chat_mode %}<link rel="stylesheet" href="{{ url_for('ai_overview.static', filename='chat-mode.css') }}">{% endif %}
+{# Discover the static imports before parsing overview.js and markdown.js.
+   Highlight.js and its grammars stay on demand. #}
+{% for module in ['markdown', 'marked', 'syntax', 'conversation', 'chat-mode', 'clipboard'] %}
+<link rel="modulepreload" href="{{ url_for('ai_overview.static', filename=module ~ '.js') }}">
+{% endfor %}
 <section class="ai-overview" aria-label="AI Summary" data-expanded="false" data-loading="true" data-token="{{ token }}"
          data-endpoint="{{ url_for('ai_overview.stream') }}"
          data-models-endpoint="{{ url_for('ai_overview.models') }}"
