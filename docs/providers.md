@@ -237,6 +237,14 @@ the turn they belong to. A turn the instance cap refuses does not count against
 the reader. At a limit, the panel says so quietly and roughly when it resets,
 with no Retry and no automatic retries. Search results are not affected.
 
+With either limit set, each generated answer allows two separate requests for
+suggestions, so a second tab or a retry can still get them. Failed attempts
+count toward those two. Reloading a cached answer shares its allowance;
+Regenerate gets a new one. Further requests quietly return no questions.
+Suggestions sent on the answer stream still run in parallel when enabled.
+If you switch to chat mid-answer, separate suggestions wait for the answer
+to finish.
+
 **Who is a reader.** With `per_reader` set, the results page gives each browser
 an HttpOnly cookie, `ai_overview_reader`, holding a random ID signed with the
 [signing secret](#keys-and-the-signing-secret), so a browser cannot pick its own
