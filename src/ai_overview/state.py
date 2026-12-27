@@ -20,6 +20,8 @@ class StateSigner:
 
     def dumps(self, state: Conversation) -> str:
         data = asdict(state)
+        if state.suggestion_id is None:
+            del data["suggestion_id"]
         full = OverviewError("context_limit", "This conversation is full. Start a new search.")
         if len(json.dumps(data, ensure_ascii=False).encode()) > MAX_STATE_BYTES:
             raise full

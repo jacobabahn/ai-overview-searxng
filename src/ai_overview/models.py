@@ -50,6 +50,8 @@ class Conversation:
     protocol: Optional[str] = None
     # A reader-chosen thinking level; None leaves the profile's own.
     thinking: Optional[str] = None
+    # The latest generation, shared by all replays of a cached answer.
+    suggestion_id: Optional[str] = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Conversation":
@@ -74,6 +76,7 @@ class Conversation:
             model=data.get("model"),
             protocol=data.get("protocol"),
             thinking=data.get("thinking"),
+            suggestion_id=data.get("suggestion_id"),
         )
 
 

@@ -1,8 +1,9 @@
 import json
 import threading
 from collections.abc import Callable, Generator, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Optional, cast
 
 import pytest
@@ -13,7 +14,7 @@ from werkzeug.wsgi import ClosingIterator
 from ai_overview.config import Config, Profile
 from ai_overview.errors import OverviewError
 from ai_overview.evidence import build_sources
-from ai_overview.limits import Limiter, RateLimit
+from ai_overview.limits import Limiter, MemoryCounter, RateLimit
 from ai_overview.models import Event, SearchOptions, Source
 from ai_overview.service import SUGGEST_PROMPT, GenerationService
 from ai_overview.state import StateSigner, initial_state
@@ -877,6 +878,112 @@ def test_the_instance_cap_stops_every_reader() -> None:
     assert "AI Summary has reached today’s limit on this instance." in events[-1]
     assert limited(overview(readers[0], service))
     assert len(transport.calls) == 2
+
+
+def test_without_limits_standalone_suggestions_stay_unrestricted() -> None:
+    service, _, transport = make_service(['{"questions":["Next?"]}'] * 3)
+    state = followup_state()
+    for _ in range(3):
+        assert service.suggest(state) == ("Next?",)
+    assert len(transport.calls) == 3
+
+
+def test_replayed_suggestions_share_two_attempts_with_cache_hits() -> None:
+    service, transport, app = limited_service(
+        ["First", "invalid", '{"questions":["Next?"]}', "extra", "extra"], instance_per_day=1
+    )
+    service.config = replace(service.config, chat_mode=True)
+    browser = app.test_client()
+    first = first_answer(service, cache_state(), "browser")
+    token = first[-1].data["token"]
+    replay = first_answer(service, cache_state(), "browser")[-1].data["token"]
+    assert token != replay
+    for signed, expected in ((token, []), (token, ["Next?"]), (token, []), (replay, [])):
+        response = browser.post("/ai-overview/suggest", json={"token": signed})
+        assert response.status_code == 200
+        assert response.get_json() == {"questions": expected}
+    assert len(transport.calls) == 3
+
+
+def test_a_late_cache_hit_cannot_outlive_the_suggestion_counter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [100.0]
+    monkeypatch.setattr("ai_overview.cache.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        "itsdangerous.timed.TimestampSigner.get_timestamp", lambda self: int(clock[0])
+    )
+    service, _, transport = make_service(["First", "invalid", "invalid", "extra"])
+    service.limiter = Limiter(
+        RateLimit(instance_per_day=1), "s" * 32, MemoryCounter(lambda: clock[0])
+    )
+    first = first_answer(service, cache_state(), "browser")
+    state = service.signer.loads(first[-1].data["token"])
+    service.suggest(state)
+    service.suggest(state)
+    clock[0] += service.config.answer_cache_ttl_seconds - 0.1
+    replay = first_answer(service, cache_state(), "browser")
+    clock[0] += service.signer.ttl
+    assert service.suggest(service.signer.loads(replay[-1].data["token"])) == ()
+    assert len(transport.calls) == 3
+
+
+def test_concurrent_tabs_share_attempts_but_regenerate_gets_its_own() -> None:
+    questions = '{"questions":["Next?"]}'
+    service, transport, _ = limited_service(
+        ["Same", questions, questions, "Same", questions], per_reader=2
+    )
+    state = cache_state()
+    first = first_answer(service, state, "browser")
+    continuation = service.signer.loads(first[-1].data["token"])
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(service.suggest, [continuation] * 12))
+    assert results.count(("Next?",)) == 2
+    assert results.count(()) == 10
+    fresh = first_answer(service, state, "browser", fresh=True)
+    assert service.suggest(service.signer.loads(fresh[-1].data["token"])) == ("Next?",)
+    assert service.suggest(continuation) == ()
+    assert len(transport.calls) == 5
+
+
+def test_old_continuations_still_get_bounded_suggestions() -> None:
+    service, transport, _ = limited_service(['{"questions":["Next?"]}'] * 3, per_reader=1)
+    old = asdict(followup_state())
+    old.pop("suggestion_id", None)
+    token = service.signer.serializer.dumps(old)
+    state = service.signer.loads(token)
+    assert service.suggest(state) == ("Next?",)
+    assert service.suggest(state) == ("Next?",)
+    assert service.suggest(state) == ()
+    assert len(transport.calls) == 2
+
+
+def test_parallel_suggestions_on_the_last_admitted_stream_still_run() -> None:
+    transport = AheadTransport()
+    transport.suggesting.set()
+    service, state = ahead_service(transport)
+    service.limiter = Limiter(RateLimit(instance_per_day=1), "s" * 32)
+    assert service.suggest(state) == ()
+    events = list(service.run(state, None, suggest=True))
+    assert any(event.name == "suggestions" and event.data["questions"] for event in events)
+    assert len(transport.calls) == 2
+
+
+def test_unanswered_search_cannot_spend_past_the_instance_cap() -> None:
+    transport = AheadTransport()
+    transport.suggesting.set()
+    service, state = ahead_service(transport)
+    service.config = replace(service.config, chat_mode=True)
+    service.limiter = Limiter(RateLimit(instance_per_day=1), "s" * 32)
+    list(service.run(cache_state(), None))
+    app = Flask(__name__)
+    register(app, service)
+    response = app.test_client().post(
+        "/ai-overview/suggest", json={"token": service.signer.dumps(state)}
+    )
+    assert response.status_code == 200
+    assert len(transport.calls) == 1
+    assert response.get_json() == {"questions": []}
 
 
 def test_a_follow_up_counts_once_and_suggestions_ride_on_it() -> None:

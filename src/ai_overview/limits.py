@@ -27,6 +27,7 @@ from .errors import OverviewError
 log = logging.getLogger(__name__)
 
 READER_COOKIE = "ai_overview_reader"
+SUGGESTION_ATTEMPTS = 2
 # Browsers cap cookie lifetimes at about 400 days.
 READER_COOKIE_SECONDS = 365 * 24 * 3600
 _READER_ID = re.compile(r"[0-9a-f]{32}")
@@ -175,6 +176,18 @@ class Limiter:
                     "rate_limited",
                     f"AI Summary has reached today’s limit on this instance. Try again {_when(reset)}.",
                 )
+
+    def allow_suggestions(self, turn: str, ttl: int) -> bool:
+        """Allow one standalone request and one retry, including failed attempts."""
+        key = "suggest:" + self._digest(turn)
+        counter, count, _ = self._hit(key, ttl)
+        if count > SUGGESTION_ATTEMPTS:
+            return False
+        # Remember shared admissions locally too: an outage must not give this
+        # worker a second allowance for the same turn.
+        if not isinstance(counter, MemoryCounter):
+            count, _ = self._fallback.hit(key, ttl)
+        return count <= SUGGESTION_ATTEMPTS
 
     def _digest(self, reader: str) -> str:
         # Addresses and cookie IDs are stored only as keyed hashes.

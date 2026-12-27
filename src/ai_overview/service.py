@@ -1,13 +1,14 @@
 import hashlib
 import json
 import logging
+import secrets
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, replace
 from typing import Optional
 
-from .cache import AnswerCache
+from .cache import AnswerCache, CachedAnswer
 from .config import Config, Profile
 from .errors import OverviewError
 from .evidence import encoded_size
@@ -103,10 +104,11 @@ class GenerationService:
         log.debug("Answer cache %s", "hit" if answer else "miss")
         if answer is None:
             return None
+        state = replace(state, suggestion_id=answer.suggestion_id)
         return [
             _sources_event(state.sources),
-            Event("text_delta", {"text": answer}),
-            self._done(_answered(state, state.query, answer, state.sources)),
+            Event("text_delta", {"text": answer.text}),
+            self._done(_answered(state, state.query, answer.text, state.sources)),
         ]
 
     def run(
@@ -196,10 +198,13 @@ class GenerationService:
             if ahead:
                 ahead.cancel()
             raise OverviewError("empty_answer", "The model returned no answer. Try again.")
+        if self.limiter:
+            # Regenerate can reuse the search token and even produce identical text.
+            state = replace(state, suggestion_id=secrets.token_hex(16))
         done = self._done(_answered(state, current, answer, sources))
         # Signing can still fail for a conversation that grew too large.
         if self.cache and key:
-            self.cache.put(key, answer)
+            self.cache.put(key, CachedAnswer(answer, state.suggestion_id))
         if ahead and ahead.done():
             yield _suggestions_event(ahead.result())
             ahead = None
@@ -230,9 +235,21 @@ class GenerationService:
         profile, state = self._pinned(state, background=True)
         deadline = time.monotonic() + profile.timeout_seconds
         if not state.turns:
-            if not profile.parallel_suggestions:
+            # A search token alone proves no generation was admitted. The browser
+            # asks again with the continuation if it got no questions mid-answer.
+            if self.limiter or not profile.parallel_suggestions:
                 return ()
             return self._suggest_ahead(profile, state, state.query, state.sources, deadline)
+        if self.limiter:
+            # Older continuations have only the session and turn number.
+            turn = state.suggestion_id or f"{state.session}:{len(state.turns)}"
+            # Signed tokens are valid through their last whole second. A cache
+            # hit can issue another one just before the answer expires.
+            ttl = self.signer.ttl + 1
+            if self.cache and len(state.turns) == 1:
+                ttl += self.cache.ttl
+            if not self.limiter.allow_suggestions(turn, ttl):
+                return ()
         provider = Provider(profile, self.transport)
         # The request repeats the conversation the answer was written from, word for
         # word, and asks only at the end: providers that cache prompt prefixes (Ollama's

@@ -218,6 +218,16 @@ is counted first; if the instance then refuses, the reader's count is taken back
 transaction; keys prefixed `SearXNG_ai_overview_limit_` and holding HMACs);
 `MemoryCounter` is per worker and is also the fallback when Valkey fails.
 
+With limits on, `/suggest` requires a completed turn. A search token alone
+returns no questions; the browser asks again with the continuation. Suggestions
+started by `run` already follow admission and can still run alongside the answer.
+Each generation gets a random ID signed into its continuation and kept with the
+cached answer. Older continuations use the session and turn number. A separate
+counter keyed by an HMAC of that ID allows two standalone attempts, including
+failures. It covers the token lifetime plus the first answer's cache lifetime,
+since a hit signs a fresh token. Workers also count shared admissions locally
+so a Valkey outage cannot reset their own allowance.
+
 ## Browser contract
 
 Use `fetch` with a POST body and streaming SSE response. Requests may include

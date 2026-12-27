@@ -45,6 +45,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- With request limits on, replaying a chat token can no longer run up unlimited
+  suggestion requests. Each completed turn allows two separate attempts.
 - Regenerate keeps the previous cached answer if the new conversation is too
   large to sign.
 - With Simple's Black style, code blocks use the dark syntax colours even when

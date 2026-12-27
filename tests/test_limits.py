@@ -205,6 +205,31 @@ def test_valkey_holds_a_limit_across_workers() -> None:
     assert not any("alice" in key for key in client.data)
 
 
+def test_suggestion_attempts_are_shared_and_survive_a_store_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = FakeValkey()
+    first, second = [
+        Limiter(RateLimit(instance_per_day=1), SECRET, ValkeyCounter(client)) for _ in range(2)
+    ]
+    assert first.allow_suggestions("turn", 3601)
+    assert second.allow_suggestions("turn", 3601)
+    assert not first.allow_suggestions("turn", 3601)
+    (key,) = client.data
+    assert key.startswith(KEY_PREFIX + "suggest:") and "turn" not in key
+    assert client.data[key] == [3, 3601000]
+
+    def down(transaction: bool) -> None:
+        raise ConnectionError("refused")
+
+    monkeypatch.setattr(client, "pipeline", down)
+    assert first.allow_suggestions("turn", 3601)
+    assert not first.allow_suggestions("turn", 3601)
+    assert first.allow_suggestions("another", 3601)
+    assert first.allow_suggestions("another", 3601)
+    assert not first.allow_suggestions("another", 3601)
+
+
 def test_a_failing_store_falls_back_to_memory(caplog: pytest.LogCaptureFixture) -> None:
     class Down:
         def hit(self, key: str, ttl_seconds: int) -> tuple[int, float]:
