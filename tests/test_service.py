@@ -502,6 +502,18 @@ def test_fresh_answer_replaces_the_entry() -> None:
     assert len(transport.calls) == 2
 
 
+def test_failed_signing_leaves_the_previous_answer_cached(monkeypatch: pytest.MonkeyPatch) -> None:
+    service, _, transport = make_service(["Good", "x" * 4000])
+    monkeypatch.setattr("ai_overview.state.MAX_STATE_BYTES", 2000)
+    first_answer(service, cache_state(), "browser")
+    with pytest.raises(OverviewError) as caught:
+        first_answer(service, cache_state(), "browser", fresh=True)
+    assert caught.value.code == "context_limit"
+    replay = first_answer(service, cache_state(), "browser")
+    assert replay[1].data == {"text": "Good"}
+    assert len(transport.calls) == 2
+
+
 def test_follow_ups_are_never_cached() -> None:
     service, _, _ = make_service(["First", '{"query": null}', "Follow-up"])
     events = first_answer(service, cache_state(), "browser")

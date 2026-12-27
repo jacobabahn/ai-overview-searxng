@@ -192,7 +192,8 @@ errors, and empty answers leave the cache unchanged.
 A hit replays `sources`, one `text_delta`, and `done` with a freshly signed
 continuation. Hits are checked before admission, so they are never refused as
 busy. Regenerate sends `fresh: true`, which skips the lookup and replaces the
-entry. `GenerationService.replay` and `run` derive the key themselves; callers
+entry only after signing the continuation. `GenerationService.replay` and `run`
+derive the key themselves; callers
 pass only the browser ID and `fresh`. `AnswerCache.get`/`put` is the seam for a
 shared store if per-worker hit rates prove too low. Hits and misses are logged at
 debug level without keys.
