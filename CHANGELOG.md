@@ -41,6 +41,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Regenerate keeps the previous cached answer if the new conversation is too
+  large to sign.
 - With Simple's Black style, code blocks use the dark syntax colours even when
   the browser prefers light.
 - With Simple's Center alignment, chat mode on screens 1276px wide and up takes

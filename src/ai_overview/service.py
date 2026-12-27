@@ -196,10 +196,10 @@ class GenerationService:
             if ahead:
                 ahead.cancel()
             raise OverviewError("empty_answer", "The model returned no answer. Try again.")
-        # Store only complete answers; a stopped or failed stream never reaches here.
+        done = self._done(_answered(state, current, answer, sources))
+        # Signing can still fail for a conversation that grew too large.
         if self.cache and key:
             self.cache.put(key, answer)
-        done = self._done(_answered(state, current, answer, sources))
         if ahead and ahead.done():
             yield _suggestions_event(ahead.result())
             ahead = None
