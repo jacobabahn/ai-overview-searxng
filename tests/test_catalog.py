@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 from flask import Flask
+from helpers import Clock
 from test_service import ScriptedTransport
 
 from ai_overview.catalog import ModelCatalog
@@ -82,14 +83,6 @@ def test_failed_discovery_preserves_configured_model() -> None:
     assert result.warnings
     assert catalog.list() == result
     assert len(calls) == 1
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 def test_failed_refresh_backs_off_and_shows_saved_choices() -> None:

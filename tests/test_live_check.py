@@ -1,32 +1,22 @@
 """Offline tests for scripts/live_check.py; no request leaves the process."""
 
-import importlib.util
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from types import ModuleType
 from typing import Any, Optional
 
 import pytest
+from helpers import load_script
 
 from ai_overview.config import Profile
 from ai_overview.thinking import levels
 
-ROOT = Path(__file__).resolve().parents[1]
 KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY")
 KEYS += ("OPENROUTER_API_KEY", "OPENCODE_GO_API_KEY")
 
 
-def load_script() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("live_check", ROOT / "scripts/live_check.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-live = load_script()
+live = load_script("live_check")
 
 
 class GeminiStream:
