@@ -518,7 +518,6 @@ def main() -> None:
         )
         page.goto("http://127.0.0.1:8899/search?q=paragraph+wrapping%3F")
         expect(panel.locator(".ai-status")).to_have_text("")
-        answer = panel.locator(".ai-answer")
         for width in [320, 390, 1280]:
             page.set_viewport_size({"width": width, "height": 900})
             expect(panel).to_have_attribute("data-clipped", "true")
@@ -585,7 +584,6 @@ def main() -> None:
 
 def check_chat_mode(page: Page, output: Path) -> None:
     """The Chat category swaps results for the conversation and back, in page memory."""
-    page.unroute("**/ai-overview/stream")
     page.set_viewport_size({"width": 1280, "height": 900})
     page.emulate_media(color_scheme="light", reduced_motion="reduce")
     tab = page.locator("#ai-chat-tab")

@@ -2,7 +2,6 @@ import json
 import logging
 from collections.abc import Iterator
 from dataclasses import asdict
-from pathlib import Path
 from threading import BoundedSemaphore, Lock
 from typing import Any, Optional
 from urllib.parse import urlsplit
@@ -27,7 +26,6 @@ from .service import GenerationService
 from .state import MAX_STATE_BYTES
 
 log = logging.getLogger(__name__)
-ROOT = Path(__file__).parent
 
 
 def sse_event(event: Event) -> str:
