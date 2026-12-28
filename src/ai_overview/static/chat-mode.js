@@ -38,7 +38,6 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
   // Wide screens show each turn's sources open in a margin beside its answer.
   const wide = window.matchMedia("(min-width: 64rem)");
   const typed = document.querySelector("#q")?.defaultValue.trim() || "";
-  // A search ending in "??" opens straight into chat mode.
   let openWhenReady = /\?\?$/.test(typed);
   const query = typed.replace(/\?{2,}$/, "?");
   function annotate() {
@@ -105,9 +104,8 @@ export function chatMode(panel, {expand, foldPanel, panelFolded, focusComposer, 
   }
   function label(more) {
     const count = Number(more.dataset.count);
-    const sources = count === 1 ? "source" : "sources";
     if (more.getAttribute("aria-expanded") === "true") more.textContent = "Fewer sources";
-    else more.textContent = Number(more.dataset.shown) ? `${count} more ${sources}` : `Show ${count} ${sources}`;
+    else more.textContent = Number(more.dataset.shown) ? `${count} more sources` : `Show ${count} sources`;
   }
   function unannotate() {
     turns.querySelectorAll(".ai-chat-query, .ai-chat-more").forEach(element => element.remove());

@@ -32,7 +32,6 @@ def test_each_protocol_names_its_own_levels() -> None:
     assert levels(profile("openai")) == ("low", "medium", "high")
     assert levels(profile("local")) == ("off", "low", "medium", "high")
     assert levels(profile("anthropic")) == ("off", "low", "medium", "high")
-    # Readers choose only where the operator opted in.
     assert levels(profile(control=False)) == ()
     assert options("chat", "off") == {"thinking": {"type": "disabled"}}
     assert options("chat", "high") == {"thinking": {"type": "enabled"}, "reasoning_effort": "high"}

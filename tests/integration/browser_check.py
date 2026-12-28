@@ -310,7 +310,7 @@ def main() -> None:
         pending_selection.pop().fulfill(
             content_type="application/json", body='{"token":"selected-search"}'
         )
-        expect(panel).to_have_attribute("data-loading", "true")
+        expect(panel).to_have_attribute("data-phase", "streaming")
         # Flush browser tasks before inspecting the routed generation request.
         page.wait_for_function(STOPPABLE)
         assert len(pending_generation) == 1

@@ -221,7 +221,7 @@ function mount(panel) {
   }).observe(panel.querySelector(".ai-overview-header"));
   reducedMotion.addEventListener("change", () => {
     cancelDisclosureAnimation();
-    finishFolding();
+    folding?.finish();
   });
   more.addEventListener("click", () => expand(!expanded, true));
   copy.addEventListener("click", async () => {
@@ -242,7 +242,6 @@ function mount(panel) {
       say(copyStatus.textContent, "error");
     }
   });
-  // The status line: progress in a quiet tone, failures marked as such.
   function say(message, tone) {
     status.hidden = false;
     status.textContent = message;
@@ -344,7 +343,6 @@ function mount(panel) {
   });
 
   function updateControls(state) {
-    panel.dataset.loading = String(state.phase === "streaming");
     const waiting = state.phase === "waiting";
     const cancelHadFocus = document.activeElement === cancelWait ||
       (document.activeElement === stop && stop.getAttribute("aria-label") === "Cancel waiting");
@@ -441,7 +439,6 @@ function mount(panel) {
         await conversation.restart({...choice, thinking: thinkingValue() || null});
       } catch (error) {
         modelStatus.textContent = error.message;
-        updateControls(conversation.state);
         if (!options.hidden && document.activeElement === document.body) applyModel.focus();
       }
     });
@@ -456,9 +453,6 @@ function mount(panel) {
   function showFolded(value) {
     content.hidden = value;
     preview.hidden = !value;
-  }
-  function finishFolding() {
-    folding?.finish();
   }
   function endHandoff() {
     contentFade?.cancel();
@@ -570,7 +564,6 @@ function mount(panel) {
     if (!question && !turns.childElementCount) {
       // A search that opened straight into chat mode stays fully shown.
       expand(panel.dataset.chat === "true");
-      moreRow.hidden = true;
       copyReady = false;
     }
     if (question) expand(true);
@@ -640,7 +633,6 @@ function mount(panel) {
         picker.value = String(state.choices.findIndex(c => c.profile === state.selected.profile && c.model === state.selected.model));
         renderThinking(draftChoice(), thinking);
         try { localStorage.setItem(selectionKey, JSON.stringify(state.selected)); } catch { /* Storage is optional. */ }
-        updateControls(state);
       }
       closeOptions();
       showConversation();
@@ -693,7 +685,6 @@ function mount(panel) {
       }
     }
     if (event.name === "state" && !state.busy && activeTurn) {
-      updateDisclosure();
       if (activeTurn.question && !form.hidden && (document.activeElement === document.body || form.contains(document.activeElement))) input.focus();
     }
   }
