@@ -52,7 +52,6 @@
 }
 .ai-overview svg { width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Header: the name on the left, three quiet icon controls on the right. */
 .ai-overview .ai-overview-header,
 .ai-overview .ai-header-actions { display: flex; align-items: center; }
 .ai-overview .ai-overview-header { justify-content: space-between; gap: 0.5rem; }
@@ -114,7 +113,6 @@
 .ai-overview .ai-generation-action:has(.ai-stop:not([hidden])) .ai-copy { visibility: hidden; }
 .ai-overview .ai-stop svg { fill: currentColor; stroke: none; }
 .ai-overview .ai-stop { color: var(--ai-text); }
-/* Copy confirms in place: the icon becomes a check for a moment. */
 .ai-overview .ai-copy > svg { grid-area: 1 / 1; }
 .ai-overview .ai-copy .ai-copied-icon { opacity: 0; scale: 0.5; }
 .ai-overview .ai-copy[data-copied] { color: var(--ai-link); }
@@ -168,7 +166,6 @@
 .ai-overview .ai-restart-help,
 .ai-overview .ai-settings-busy { margin: 0.5rem 0 0; color: var(--ai-muted); font-size: 0.8125rem; }
 
-/* Status: one line that says what the panel is doing, or what went wrong. */
 .ai-overview .ai-status { color: var(--ai-muted); font-size: 0.9375rem; line-height: 1.5; margin-block: 0.5rem 0.75rem; }
 .ai-overview .ai-status:empty { display: none; }
 /* A light sweep shows pending work without animating the answer text itself
@@ -191,7 +188,6 @@
 .ai-overview .ai-actions button:enabled:hover { background: var(--ai-tint-strong); }
 .ai-overview .ai-actions:has(button:not([hidden])) { margin-block: 0.5rem 0.75rem; }
 
-/* The answer. */
 .ai-overview .ai-turns { display: flow-root; overflow-anchor: none; }
 .ai-overview .ai-answer {
   white-space: normal; overflow-wrap: anywhere; font-size: 1rem; line-height: var(--ai-line);
@@ -199,12 +195,11 @@
 }
 .ai-overview .ai-answer:empty { display: none; }
 .ai-overview .ai-answer a[data-source-id] {
-  display: inline-block; vertical-align: baseline; font-size: 0.75em; font-weight: 600;
+  position: relative; display: inline-block; vertical-align: baseline; font-size: 0.75em; font-weight: 600;
   color: var(--ai-link); background: var(--ai-tint); border-radius: 0.3rem;
   text-decoration: none; text-align: center; min-width: 1.4em;
   margin-inline: 0.15em; padding-inline: 0.25em; line-height: 1.5;
 }
-.ai-overview .ai-answer a[data-source-id] { position: relative; }
 .ai-overview .ai-answer a[data-source-id]:is(:hover, :active) { color: var(--ai-bg); background: var(--ai-link); }
 /* On touch screens a chip's tap target reaches past its small drawn shape. */
 @media (pointer: coarse) {
@@ -228,10 +223,8 @@
   mask-image: linear-gradient(to bottom, #000 calc(100% - 3.5em), transparent);
 }
 /* Newly streamed text fades in; overview.js wraps only the latest arrivals. */
-.ai-overview .ai-fresh { animation: ai-fresh 320ms ease-out both; }
-@keyframes ai-fresh { from { opacity: 0; } to { opacity: 1; } }
+.ai-overview .ai-fresh { animation: ai-fade 320ms ease-out both; }
 
-/* Sources: a one-line summary that opens the numbered list the citations point at. */
 .ai-overview .ai-sources { font-size: 0.875rem; margin-block: 0.25rem 0; }
 /* Nothing to cite yet, or nothing was written: the list would only be noise. */
 .ai-overview:not([data-chat="true"]) .ai-turns > article:has(> .ai-answer:empty) > .ai-sources { display: none; }
@@ -308,7 +301,6 @@
 .ai-overview .ai-follow-up button:enabled:active { scale: 0.92; }
 .ai-overview .ai-follow-up button:focus-visible { outline-offset: 2px; }
 .ai-overview .ai-follow-up .ai-stop-icon { fill: currentColor; stroke: none; width: 0.875rem; height: 0.875rem; }
-/* Send and stop trade places in the same button. */
 .ai-overview .ai-follow-up[data-busy="true"] .ai-send-icon,
 .ai-overview .ai-follow-up:not([data-busy="true"]) .ai-stop-icon { opacity: 0; scale: 0.5; }
 @media (hover: none) {
@@ -425,7 +417,6 @@
        the breath uses easeInOutSine, the curve of a steady oscillation. */
     animation: ai-sparkle-turn 2.4s linear infinite, ai-sparkle-breathe 1.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
   }
-  /* Text buttons answer the press, not only the release. */
   .ai-overview :is(.ai-actions button, .ai-settings-footer > button, .ai-more, .ai-chat-suggestions button, .ai-chat-more):enabled:active { scale: 0.97; }
   .ai-overview:is([data-phase="starting"], [data-phase="streaming"], [data-phase="selecting"]) .ai-status {
     width: fit-content; color: transparent;
@@ -436,7 +427,6 @@
   .ai-overview :is(.ai-header-actions button, .ai-settings-close)::before { transition: opacity 120ms ease-out, scale 160ms var(--ai-ease); }
   .ai-overview button > svg { transition: opacity 140ms ease-out, scale 180ms var(--ai-ease), rotate 220ms var(--ai-ease); }
   .ai-overview .ai-sources summary::before { transition: rotate 180ms var(--ai-ease), background-color 120ms ease-out; }
-  /* The settings sheet grows from its toggle and leaves the same way. */
   .ai-overview .ai-options {
     transition: opacity 140ms ease-out, scale 180ms var(--ai-ease), translate 180ms var(--ai-ease), display 180ms allow-discrete;
   }

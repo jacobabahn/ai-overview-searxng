@@ -27,7 +27,6 @@ html[data-ai-chat] #answers {
 html[data-ai-chat] #answers:has(.ai-overview) > .answer + .answer { margin-block-start: 0; }
 
 .ai-overview[data-chat="true"] {
-  --ai-chat-surface: var(--color-answer-background, var(--ai-bg));
   --ai-chat-question: 1.375rem;
   --ai-chat-follow-up: 1.125rem;
   --ai-chat-turn-gap: 2rem;
@@ -75,7 +74,6 @@ html[data-ai-chat] #answers:has(.ai-overview) > .answer + .answer { margin-block
   .ai-overview .ai-chat-suggestions button { min-height: 44px; }
 }
 .ai-overview .ai-chat-suggestions + .ai-follow-up { margin-block-start: 1.25rem; }
-/* Suggestions arrive one after another, like lines being offered. */
 @media (prefers-reduced-motion: no-preference) {
   .ai-overview .ai-chat-suggestions li { animation: ai-settle 260ms var(--ai-ease) both; }
   .ai-overview .ai-chat-suggestions li:nth-child(2) { animation-delay: 60ms; }
@@ -102,7 +100,7 @@ html[data-ai-chat] #answers:has(.ai-overview) > .answer + .answer { margin-block
 .ai-overview[data-chat="true"] .ai-follow-up::after { content: ""; position: absolute; pointer-events: none; }
 .ai-overview[data-chat="true"] .ai-follow-up::before {
   z-index: -2; inset: -2.5rem -1rem calc(-1 * var(--ai-chat-dock) - 1px);
-  background: linear-gradient(to bottom, transparent, var(--ai-chat-surface) 2.25rem);
+  background: linear-gradient(to bottom, transparent, var(--ai-surface) 2.25rem);
 }
 .ai-overview[data-chat="true"] .ai-follow-up::after {
   z-index: -1; inset: 0; border: 1px solid transparent; border-radius: 0.8rem;
@@ -123,7 +121,6 @@ html[data-ai-chat] #answers:has(.ai-overview) > .answer + .answer { margin-block
   .ai-overview[data-chat="true"] {
     /* The card steps aside here, so the panel sits on the page itself. */
     --ai-surface: var(--color-base-background, var(--ai-bg));
-    --ai-chat-surface: var(--color-base-background, var(--ai-bg));
     --ai-chat-question: 1.625rem;
     --ai-chat-follow-up: 1.25rem;
     --ai-chat-turn-gap: 2.5rem;
@@ -151,7 +148,6 @@ html[data-ai-chat] #answers:has(.ai-overview) > .answer + .answer { margin-block
   .ai-overview[data-chat="true"] .ai-sources .ai-provenance { margin-block: 0 0.5rem; font-size: inherit; }
   /* Said once, beside the first answer. */
   .ai-overview[data-chat="true"] .ai-turns > article + article .ai-provenance { display: none; }
-  .ai-overview[data-chat="true"] .ai-sources small { font-size: 0.75rem; }
   .ai-overview[data-chat="true"] .ai-sources ol { margin: 0; padding-inline-start: 1.25rem; }
   .ai-overview[data-chat="true"] .ai-sources li {
     margin: 0 0 0.125rem -0.5rem; padding: 0.375rem 0.5rem 0.375rem 0.75rem;
@@ -163,7 +159,6 @@ html[data-ai-chat] #answers:has(.ai-overview) > .answer + .answer { margin-block
     margin: 0.25rem 0 0; color: var(--ai-muted);
     display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
   }
-  /* Uncited sources fold behind a "more sources" control. */
   .ai-overview[data-chat="true"] .ai-sources:not([data-chat-expanded]) li.ai-chat-extra { display: none; }
   .ai-overview[data-chat="true"] .ai-sources .ai-chat-more {
     display: inline-flex; align-items: center; min-height: 2rem; margin: 0.25rem 0 0 0.75rem;
