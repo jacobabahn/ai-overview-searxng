@@ -15,7 +15,7 @@ from ai_overview.config import Config, Profile
 from ai_overview.errors import OverviewError
 from ai_overview.evidence import build_sources
 from ai_overview.limits import Limiter, MemoryCounter, RateLimit
-from ai_overview.models import Event, SearchOptions, Source
+from ai_overview.models import Conversation, Event, SearchOptions, Source
 from ai_overview.service import SUGGEST_PROMPT, GenerationService
 from ai_overview.state import StateSigner, initial_state
 from ai_overview.web import register, render_panel
@@ -37,15 +37,19 @@ class ScriptedTransport:
         deadline: Optional[float] = None,
     ) -> Iterator[Iterable[bytes]]:
         self.calls.append(body)
-        text = self.answers.pop(0)
-        yield [
-            (
-                "data: "
-                + json.dumps({"choices": [{"delta": {"content": text}, "finish_reason": None}]})
-                + "\n\n"
-            ).encode(),
-            b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
-        ]
+        yield _chunks(self.answers.pop(0))
+
+
+def make_app(service: GenerationService) -> Flask:
+    app = Flask(__name__)
+    register(app, service)
+    return app
+
+
+def one_source_state(
+    query: str = "q?", *, url: str = "https://a.com", content: str = "Evidence"
+) -> Conversation:
+    return initial_state(query, build_sources([{"url": url, "content": content}]), "test")
 
 
 def make_service(
@@ -90,9 +94,7 @@ def test_followup_search_and_per_turn_citations() -> None:
 
 def test_followup_reuses_evidence() -> None:
     service, queries, _ = make_service(["First [1]", '{"query":null}', "Simpler [1]"])
-    state = initial_state(
-        "initial?", build_sources([{"url": "https://example.com", "content": "Evidence"}]), "test"
-    )
+    state = one_source_state("initial?", url="https://example.com")
     events = list(service.run(state, None))
     events = list(service.run(service.signer.loads(events[-1].data["token"]), "Explain simply"))
     assert events[-1].name == "done"
@@ -208,9 +210,7 @@ def test_a_specific_search_language_is_named(lang: str) -> None:
 
 def test_default_model_stays_pinned_after_config_change() -> None:
     service, _, transport = make_service(["First [1]", '{"query":null}', "Simpler [1]"])
-    state = initial_state(
-        "initial?", build_sources([{"url": "https://example.com", "content": "Evidence"}]), "test"
-    )
+    state = one_source_state("initial?", url="https://example.com")
     events = list(service.run(state, None))
     continuation = service.signer.loads(events[-1].data["token"])
     assert continuation.model == "test"
@@ -241,14 +241,9 @@ def test_context_limit_does_not_silently_truncate() -> None:
 
 def test_web_auth_origin_validation_and_stream() -> None:
     service, _, transport = make_service(["Hello [1]"])
-    app = Flask(__name__)
-    register(app, service)
+    app = make_app(service)
     client = app.test_client()
-    token = service.signer.dumps(
-        initial_state(
-            "q?", build_sources([{"url": "https://a.com", "content": "evidence"}]), "test"
-        )
-    )
+    token = service.signer.dumps(one_source_state(content="evidence"))
     assert client.post("/ai-overview/stream", json={"token": "bad"}).status_code == 403
     assert (
         client.post(
@@ -268,8 +263,7 @@ def test_web_auth_origin_validation_and_stream() -> None:
 
 def test_shell_escapes_content_and_uses_external_assets() -> None:
     service, _, _ = make_service([])
-    app = Flask(__name__)
-    register(app, service)
+    app = make_app(service)
     with app.test_request_context():
         shell = str(
             render_panel(service, initial_state('</script><img onerror="alert(1)">?', (), "test"))
@@ -282,8 +276,7 @@ def test_shell_escapes_content_and_uses_external_assets() -> None:
 def test_chat_mode_is_opt_in() -> None:
     def shell(**settings: Any) -> str:
         service, _, _ = make_service([], **settings)
-        app = Flask(__name__)
-        register(app, service)
+        app = make_app(service)
         with app.test_request_context():
             return str(render_panel(service, initial_state("q?", (), "test")))
 
@@ -394,13 +387,8 @@ def test_expired_turn_does_not_start_provider(monkeypatch: pytest.MonkeyPatch) -
 
 def test_stream_slots_return_when_body_is_never_read() -> None:
     service, _, transport = make_service(["Hello [1]"] * 2)
-    app = Flask(__name__)
-    register(app, service)
-    token = service.signer.dumps(
-        initial_state(
-            "q?", build_sources([{"url": "https://a.com", "content": "evidence"}]), "test"
-        )
-    )
+    app = make_app(service)
+    token = service.signer.dumps(one_source_state(content="evidence"))
     statuses: list[str] = []
 
     def start_response(
@@ -552,8 +540,7 @@ def test_zero_entries_disables_the_cache() -> None:
 
 def test_web_serves_cache_hits_when_busy_and_fresh_bypasses() -> None:
     service, _, transport = make_service(["Cached [1]", "Fresh [1]"], max_concurrent=1)
-    app = Flask(__name__)
-    register(app, service)
+    app = make_app(service)
     client = app.test_client()
 
     def post(**body: Any) -> Any:
@@ -581,8 +568,7 @@ def test_web_serves_cache_hits_when_busy_and_fresh_bypasses() -> None:
 @pytest.mark.parametrize("body", [{"client": "x" * 65}, {"client": 1}, {"fresh": "yes"}])
 def test_web_rejects_invalid_cache_fields(body: dict[str, Any]) -> None:
     service, _, transport = make_service([])
-    app = Flask(__name__)
-    register(app, service)
+    app = make_app(service)
     token = service.signer.dumps(cache_state())
     response = app.test_client().post("/ai-overview/stream", json={"token": token, **body})
     assert response.status_code == 400
@@ -598,9 +584,7 @@ def test_suggestions_come_from_the_latest_turn_and_are_bounded() -> None:
             "not json",
         ]
     )
-    state = initial_state(
-        "initial?", build_sources([{"url": "https://a.com", "content": "Evidence"}]), "test"
-    )
+    state = one_source_state("initial?")
     assert service.suggest(state) == ()
     assert transport.calls == []
     done = list(service.run(state, None))[-1]
@@ -618,9 +602,7 @@ def test_suggestions_come_from_the_latest_turn_and_are_bounded() -> None:
 
 def test_suggestions_stop_at_the_turn_limit() -> None:
     service, _, transport = make_service(["First [1]"], max_turns=1)
-    state = initial_state(
-        "q?", build_sources([{"url": "https://a.com", "content": "Evidence"}]), "test"
-    )
+    state = one_source_state()
     done = list(service.run(state, None))[-1]
     assert service.suggest(service.signer.loads(done.data["token"])) == ()
     assert len(transport.calls) == 1
@@ -680,9 +662,7 @@ def ahead_service(
         }
     )
     service = GenerationService(config, StateSigner("s" * 32), transport, lambda *_: ())
-    state = initial_state(
-        "q?", build_sources([{"url": "https://a.com", "content": "Evidence"}]), "test"
-    )
+    state = one_source_state()
     return service, state
 
 
@@ -751,12 +731,9 @@ def test_suggest_endpoint_validates_state_and_can_be_disabled() -> None:
             chat_mode=chat,
             follow_up_suggestions=suggestions,
         )
-        app = Flask(__name__)
-        register(app, service)
+        app = make_app(service)
         client = app.test_client()
-        state = initial_state(
-            "q?", build_sources([{"url": "https://a.com", "content": "Evidence"}]), "test"
-        )
+        state = one_source_state()
         token = list(service.run(state, None))[-1].data["token"]
         assert client.post("/ai-overview/suggest", json={"token": "bad"}).status_code == 403
         response = client.post("/ai-overview/suggest", json={"token": token})
@@ -774,8 +751,7 @@ def limited_service(
 ) -> tuple[GenerationService, ScriptedTransport, Flask]:
     service, _, transport = make_service(answers)
     service.limiter = Limiter(RateLimit(**limits), "s" * 32)
-    app = Flask(__name__)
-    register(app, service)
+    app = make_app(service)
 
     # A results page with the panel, as SearXNG renders it.
     @app.get("/search")
@@ -799,8 +775,7 @@ def limited(events: list[Any]) -> bool:
 def test_no_limits_change_nothing() -> None:
     service, _, transport = make_service(["One", "Two", "Three"])
     assert service.limiter is None
-    app = Flask(__name__)
-    register(app, service)
+    app = make_app(service)
 
     @app.get("/search")
     def search() -> str:
@@ -976,8 +951,7 @@ def test_unanswered_search_cannot_spend_past_the_instance_cap() -> None:
     service.config = replace(service.config, chat_mode=True)
     service.limiter = Limiter(RateLimit(instance_per_day=1), "s" * 32)
     list(service.run(cache_state(), None))
-    app = Flask(__name__)
-    register(app, service)
+    app = make_app(service)
     response = app.test_client().post(
         "/ai-overview/suggest", json={"token": service.signer.dumps(state)}
     )
