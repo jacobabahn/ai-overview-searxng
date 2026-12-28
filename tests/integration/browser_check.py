@@ -2,11 +2,10 @@
 
 import json
 import re
-import time
 from pathlib import Path
 
-import httpx
 from playwright.sync_api import Locator, Page, Request, Route, expect, sync_playwright
+from readiness import wait_ready
 
 # An answer is being written: the header's Stop, or the composer's while it is shown.
 STOPPABLE = (
@@ -15,19 +14,14 @@ STOPPABLE = (
 )
 
 
+def sse(*events: tuple[str, object]) -> str:
+    return "".join(f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events)
+
+
 def main() -> None:
     output = Path("artifacts")
     output.mkdir(exist_ok=True)
-    deadline = time.monotonic() + 30
-    while True:
-        try:
-            if httpx.get("http://127.0.0.1:8899/healthz", timeout=1).status_code == 200:
-                break
-        except httpx.HTTPError:
-            pass
-        if time.monotonic() >= deadline:
-            raise RuntimeError("Test SearXNG did not become ready on port 8899")
-        time.sleep(0.2)
+    wait_ready()
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page(viewport={"width": 1280, "height": 1000})
@@ -369,9 +363,6 @@ def main() -> None:
             page.wait_for_function(STOPPABLE)
             return pending_generation.pop()
 
-        def sse(*events: tuple[str, object]) -> str:
-            return "".join(f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events)
-
         ask("And at sunset?").fulfill(
             content_type="text/event-stream",
             body=sse(
@@ -412,25 +403,22 @@ def main() -> None:
         page.unroute("**/ai-overview/stream")
         # Long answers disclose on demand and on keyboard focus into citations.
         long_answer = "Air scatters blue light more strongly than red light. " * 20 + "[1]"
-        stream = "".join(
-            f"event: {name}\ndata: {json.dumps(data)}\n\n"
-            for name, data in [
-                (
-                    "sources",
-                    {
-                        "sources": [
-                            {
-                                "id": 1,
-                                "url": "https://example.org/sky",
-                                "title": "Why the sky is blue",
-                                "snippet": "Blue light scatters.",
-                            }
-                        ]
-                    },
-                ),
-                ("text_delta", {"text": long_answer}),
-                ("done", {"token": "fixture", "can_follow_up": True}),
-            ]
+        stream = sse(
+            (
+                "sources",
+                {
+                    "sources": [
+                        {
+                            "id": 1,
+                            "url": "https://example.org/sky",
+                            "title": "Why the sky is blue",
+                            "snippet": "Blue light scatters.",
+                        }
+                    ]
+                },
+            ),
+            ("text_delta", {"text": long_answer}),
+            ("done", {"token": "fixture", "can_follow_up": True}),
         )
         page.route(
             "**/ai-overview/stream",
@@ -507,10 +495,9 @@ def main() -> None:
         # instead of flattening them into one run of text.
         paragraph_answer = "First line.\nSecond line.\nThird line.\n\n" + long_answer
         page.unroute("**/ai-overview/stream")
-        paragraph_stream = (
-            "event: text_delta\ndata: "
-            + json.dumps({"text": paragraph_answer})
-            + '\n\nevent: done\ndata: {"token":"fixture","can_follow_up":true}\n\n'
+        paragraph_stream = sse(
+            ("text_delta", {"text": paragraph_answer}),
+            ("done", {"token": "fixture", "can_follow_up": True}),
         )
         page.route(
             "**/ai-overview/stream",
@@ -734,13 +721,10 @@ def check_chat_mode(page: Page, output: Path) -> None:
         {"id": i, "url": f"https://example.org/{i}", "title": f"Source {i}", "snippet": "Evidence."}
         for i in range(1, 9)
     ]
-    folded = "".join(
-        f"event: {name}\ndata: {json.dumps(data)}\n\n"
-        for name, data in [
-            ("sources", {"sources": sources}),
-            ("text_delta", {"text": "Blue [1]. Red [2]. Violet [3]. Dust [4]. Eyes [6]."}),
-            ("done", {"token": "fixture", "can_follow_up": True}),
-        ]
+    folded = sse(
+        ("sources", {"sources": sources}),
+        ("text_delta", {"text": "Blue [1]. Red [2]. Violet [3]. Dust [4]. Eyes [6]."}),
+        ("done", {"token": "fixture", "can_follow_up": True}),
     )
     page.route(
         "**/ai-overview/stream",
