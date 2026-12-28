@@ -1,24 +1,9 @@
-import importlib.util
 import re
-from pathlib import Path
-from types import ModuleType
 
 import pytest
+from helpers import load_script
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def load_script() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "release_notes", ROOT / "scripts/release_notes.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-release = load_script()
+release = load_script("release_notes")
 
 VERSION = '"""Package."""\n\n__version__ = "1.2.0"\n'
 CHANGELOG = """# Changelog

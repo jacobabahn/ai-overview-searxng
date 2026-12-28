@@ -12,7 +12,7 @@ from ai_overview.models import Message
 from ai_overview.providers.protocols import PROTOCOLS
 from ai_overview.service import GenerationService
 from ai_overview.state import StateSigner, initial_state
-from ai_overview.thinking import levels, options, quickest, with_thinking
+from ai_overview.thinking import LEVELS, levels, options, quickest, with_thinking
 
 
 def profile(backend: str = "local", control: Any = True, **settings: Any) -> Profile:
@@ -42,13 +42,7 @@ def test_each_protocol_names_its_own_levels() -> None:
     assert options("gemini", "off") == {"thinkingConfig": {"thinkingBudget": 0}}
     assert options("ollama", "on") == {"think": True}
     # Every generated option passes the protocol's own validation.
-    for protocol, offered in (
-        ("chat", ("off", "low")),
-        ("anthropic", ("off", "high")),
-        ("gemini", ("off", "high")),
-        ("ollama", ("off", "on")),
-        ("responses", ("low",)),
-    ):
+    for protocol, offered in LEVELS.items():
         for level in offered:
             PROTOCOLS[protocol].validate_options(options(protocol, level))
     with pytest.raises(ValueError, match="thinking_control must be a boolean"):

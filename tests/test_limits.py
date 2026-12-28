@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from helpers import Clock
 
 from ai_overview.errors import OverviewError
 from ai_overview.limits import KEY_PREFIX, Limiter, MemoryCounter, RateLimit, ValkeyCounter
@@ -9,14 +10,6 @@ from ai_overview.limits import KEY_PREFIX, Limiter, MemoryCounter, RateLimit, Va
 SECRET = "s" * 32
 # 2026-11-18 21:00 UTC: three hours before the instance's day resets.
 EVENING = datetime(2026, 11, 18, 21, 0, tzinfo=UTC).timestamp()
-
-
-class Clock:
-    def __init__(self, start: float = 1000.0) -> None:
-        self.now = start
-
-    def __call__(self) -> float:
-        return self.now
 
 
 def limiter(clock: Clock, wall: float = EVENING, **limits: Any) -> Limiter:
