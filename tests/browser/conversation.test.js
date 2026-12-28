@@ -3,14 +3,19 @@ import {test} from "node:test";
 import {Conversation} from "../../src/ai_overview/static/conversation.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function harness(picker = true, client) {
+function harness({picker = true, client, wantsSuggestions} = {}) {
   const calls = [];
   const events = [];
   const conversation = new Conversation({
     token: "original-search",
     client,
+    wantsSuggestions,
     selected: {profile: "go", model: "first"},
-    endpoints: {stream: "/stream", ...(picker ? {models: "/models", select: "/select"} : {})},
+    endpoints: {
+      stream: "/stream",
+      ...(picker && {models: "/models", select: "/select"}),
+      ...(wantsSuggestions && {suggest: "/suggest"}),
+    },
     onEvent: (event, state) => events.push({event, state}),
     fetch: (url, options) => new Promise((resolve, reject) => {
       calls.push({url, body: JSON.parse(options.body), signal: options.signal, resolve, reject});
@@ -71,7 +76,7 @@ test("failed selection preserves the previous continuation and retry question", 
 });
 
 test("Stop rejects a late done and retries with the last successful token", async () => {
-  const {conversation: c, calls, events} = harness(false);
+  const {conversation: c, calls, events} = harness({picker: false});
   let work = c.run(); calls[0].resolve(done("first-continuation")); await work;
   let streamController;
   let cancelled = false;
@@ -119,7 +124,7 @@ test("saved model is selected before initial generation, with no overlapping sta
 });
 
 test("without a picker, restart uses the original search and clears follow-up state", async () => {
-  const {conversation: c, calls, events} = harness(false);
+  const {conversation: c, calls, events} = harness({picker: false});
   let work = c.start(); calls[0].resolve(done("continuation")); await work;
   work = c.restart();
   assert.deepEqual(calls[1].body, {token: "original-search"});
@@ -129,7 +134,7 @@ test("without a picker, restart uses the original search and clears follow-up st
 });
 
 test("premature EOF does not advance the continuation", async () => {
-  const {conversation: c, calls} = harness(false);
+  const {conversation: c, calls} = harness({picker: false});
   let work = c.run(); calls[0].resolve(done("continuation")); await work;
   work = c.run("Why?"); calls[1].resolve(sse(["text_delta", {text: "Partial"}])); await work;
   assert.equal(c.state.canRetry, true);
@@ -154,7 +159,7 @@ const busy = () => new Response('event: error\ndata: {"code":"busy","message":"B
 
 test("busy admission retries the same turn and reserves the conversation while waiting", async t => {
   t.mock.timers.enable({apis: ["setTimeout"]});
-  const {conversation: c, calls, events} = harness(false);
+  const {conversation: c, calls, events} = harness({picker: false});
   let work = c.run(); calls[0].resolve(done("continuation")); await work;
   work = c.run("Why?"); calls[1].resolve(busy()); await tick();
   assert.equal(c.state.phase, "waiting");
@@ -177,7 +182,7 @@ test("busy admission retries the same turn and reserves the conversation while w
 
 test("busy retries back off three times then stop, with manual retry starting a fresh budget", async t => {
   t.mock.timers.enable({apis: ["setTimeout"]});
-  const {conversation: c, calls, events} = harness(false);
+  const {conversation: c, calls, events} = harness({picker: false});
   let work = c.run(); calls[0].resolve(busy()); await tick();
   for (const [index, delay] of [2000, 4000, 8000].entries()) {
     assert.equal(c.state.phase, "waiting");
@@ -199,7 +204,7 @@ test("busy retries back off three times then stop, with manual retry starting a 
 
 test("canceling a busy wait immediately releases it and cancels every scheduled request", async t => {
   t.mock.timers.enable({apis: ["setTimeout"]});
-  const {conversation: c, calls, events} = harness(false);
+  const {conversation: c, calls, events} = harness({picker: false});
   const work = c.run(); calls[0].resolve(busy()); await tick();
   c.stop(); await work;
   assert.equal(c.state.busy, false);
@@ -218,7 +223,7 @@ test("provider limits, other HTTP failures, and partial answers never auto-retry
       {status: 429, headers: {"Content-Type": "text/event-stream"}}),
     new Response("Unavailable", {status: 503}),
   ]) {
-    const {conversation: c, calls, events} = harness(false);
+    const {conversation: c, calls, events} = harness({picker: false});
     const work = c.run(); calls[0].resolve(response); await work;
     assert.equal(c.state.canRetry, true);
     assert.equal(events.some(e => e.event.name === "waiting"), false);
@@ -228,7 +233,7 @@ test("provider limits, other HTTP failures, and partial answers never auto-retry
 
 test("a reached request limit is a notice with nothing to retry", async t => {
   t.mock.timers.enable({apis: ["setTimeout"]});
-  const {conversation: c, calls, events} = harness(false);
+  const {conversation: c, calls, events} = harness({picker: false});
   let work = c.run(); calls[0].resolve(done("continuation")); await work;
   work = c.run("Why?");
   calls[1].resolve(sse(["error", {code: "rate_limited", message: "Try again in about 40 minutes."}]));
@@ -246,7 +251,7 @@ test("a reached request limit is a notice with nothing to retry", async t => {
 });
 
 test("the browser cache ID is sent with requests, and Regenerate asks for a fresh answer", async () => {
-  const {conversation: c, calls} = harness(false, "browser-id");
+  const {conversation: c, calls} = harness({picker: false, client: "browser-id"});
   let work = c.start(); calls[0].resolve(done("continuation")); await work;
   assert.deepEqual(calls[0].body, {token: "original-search", client: "browser-id"});
   work = c.run("Why?"); calls[1].resolve(done("next")); await work;
@@ -258,14 +263,7 @@ test("the browser cache ID is sent with requests, and Regenerate asks for a fres
 });
 
 test("suggestions use the latest continuation and go stale with it", async () => {
-  const calls = [];
-  const conversation = new Conversation({
-    token: "original-search",
-    selected: {profile: "go", model: "first"},
-    endpoints: {stream: "/stream", suggest: "/suggest"},
-    onEvent: () => {},
-    fetch: (url, options) => new Promise(resolve => calls.push({url, body: JSON.parse(options.body), resolve})),
-  });
+  const {conversation, calls} = harness({picker: false, wantsSuggestions: () => false});
   assert.deepEqual(await conversation.suggest(), []);
   assert.equal(calls.length, 0);
   const run = conversation.start();
@@ -286,17 +284,8 @@ test("suggestions use the latest continuation and go stale with it", async () =>
 });
 
 test("suggestions sent with an answer are used without another request", async () => {
-  const calls = [];
-  const events = [];
   let chatting = false;
-  const conversation = new Conversation({
-    token: "original-search",
-    selected: {profile: "go", model: "first"},
-    endpoints: {stream: "/stream", suggest: "/suggest"},
-    onEvent: event => events.push(event.name),
-    wantsSuggestions: () => chatting,
-    fetch: (url, options) => new Promise(resolve => calls.push({url, body: JSON.parse(options.body), resolve})),
-  });
+  const {conversation, calls, events} = harness({picker: false, wantsSuggestions: () => chatting});
   const run = conversation.start();
   const first = await nextCall(calls, 1);
   // Only asked for while chatting.
@@ -313,7 +302,7 @@ test("suggestions sent with an answer are used without another request", async (
     ["done", {token: "second-continuation", can_follow_up: true}],
   ));
   await followUp;
-  assert.ok(!events.includes("suggestions"));
+  assert.ok(!events.some(({event}) => event.name === "suggestions"));
   assert.deepEqual(await conversation.suggest(), ["Why?", "How?"]);
   assert.equal(calls.length, 2);
   // The next answer starts without them: no event means the client asks afterwards.
@@ -326,15 +315,7 @@ test("suggestions sent with an answer are used without another request", async (
 });
 
 test("suggestions can follow a finished answer on its stream", async () => {
-  const calls = [];
-  const conversation = new Conversation({
-    token: "original-search",
-    selected: {profile: "go", model: "first"},
-    endpoints: {stream: "/stream", suggest: "/suggest"},
-    onEvent: () => {},
-    wantsSuggestions: () => true,
-    fetch: (url, options) => new Promise(resolve => calls.push({url, body: JSON.parse(options.body), resolve})),
-  });
+  const {conversation, calls} = harness({picker: false, wantsSuggestions: () => true});
   const encoder = new TextEncoder();
   const frame = (name, data) => encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
   let later;
@@ -371,16 +352,8 @@ test("suggestions can follow a finished answer on its stream", async () => {
 });
 
 test("suggestions started mid-answer are waited for instead of asked again", async () => {
-  const calls = [];
   let chatting = false;
-  const conversation = new Conversation({
-    token: "original-search",
-    selected: {profile: "go", model: "first"},
-    endpoints: {stream: "/stream", suggest: "/suggest"},
-    onEvent: () => {},
-    wantsSuggestions: () => chatting,
-    fetch: (url, options) => new Promise(resolve => calls.push({url, body: JSON.parse(options.body), resolve})),
-  });
+  const {conversation, calls} = harness({picker: false, wantsSuggestions: () => chatting});
   conversation.suggestAhead();
   assert.equal(calls.length, 0);
   const run = conversation.start();
