@@ -1,7 +1,7 @@
 import json
 import random
 from collections.abc import Iterator
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from typing import Any
 
 import pytest
@@ -129,7 +129,7 @@ def test_state_roundtrip_preserves_source_snapshots() -> None:
     signer = StateSigner("s" * 32)
     restored: Conversation = signer.loads(signer.dumps(state))
     assert restored.sources[0].snippet == "evidence"
-    assert replace(restored, query="other?").session == restored.session
+    assert restored.session == state.session
 
 
 def test_signed_token_never_exceeds_load_limit() -> None:

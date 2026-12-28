@@ -247,11 +247,8 @@ def main() -> None:
         expect(pre).to_have_css("direction", "ltr")
         expect(answer.locator("ul")).to_have_css("direction", "ltr")
         page.screenshot(path=str(output / "markdown-1280-rtl.png"), full_page=True)
-        page.evaluate("document.documentElement.removeAttribute('dir')")
         # A code block inside a list item is moved to a new parent on every delta; it
         # must fade in once and then stay visible while later text streams.
-        page.evaluate("document.documentElement.className = ''")
-        page.evaluate("window.markdownStream = undefined")
         page.goto("http://127.0.0.1:8899/search?q=nested+code%3F")
         page.wait_for_function("window.markdownStream !== undefined")
         send(
@@ -271,7 +268,6 @@ def main() -> None:
         send(page, "done", {"token": "finished", "can_follow_up": True})
         # On a fresh page, the first JavaScript block also gets the grammars it embeds:
         # tagged css and html templates are highlighted, not left as plain strings.
-        page.evaluate("window.markdownStream = undefined")
         requests.clear()
         page.goto("http://127.0.0.1:8899/search?q=template+example%3F")
         page.wait_for_function("window.markdownStream !== undefined")
@@ -285,7 +281,6 @@ def main() -> None:
         assert grammars() == ["core", "css", "graphql", "javascript", "xml"], grammars()
         # A grammar that arrives late paints the block that is already on screen: the
         # whole Rust block is delivered at once while its grammar is held back.
-        page.evaluate("window.markdownStream = undefined")
         page.goto("http://127.0.0.1:8899/search?q=rust+example%3F")
         page.wait_for_function("window.markdownStream !== undefined")
         held = []
