@@ -45,6 +45,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Standalone and parallel suggestions share one concurrency limit. When full,
+  suggestions are skipped without delaying answers.
+- Local errors and stops before the first provider request leave the reader's
+  allowance intact. A refused turn cannot undo a hit in a newer window.
+- Retry after a failed Regenerate asks for a fresh answer. Failed follow-ups
+  no longer show suggestions for the preceding answer.
+- Provider headers honour case-insensitive names. Custom OpenCode Go endpoints
+  work with the configured protocol, and Chat thinking Off clears the effort.
+- Invalid endpoint credentials, ports and thinking budgets are rejected at
+  startup. An empty Compose key no longer triggers a warning for keyless Ollama.
+- Excessively nested JSON follows the usual fallback for planning, suggestions,
+  model discovery and provider error details.
 - With request limits on, replaying a chat token can no longer run up unlimited
   suggestion requests. Each completed turn allows two separate attempts.
 - Regenerate keeps the previous cached answer if the new conversation is too

@@ -213,9 +213,10 @@ stream response when it was missing. Without a valid cookie the reader is the
 address in `request.remote_addr`, which SearXNG's ProxyFix has already resolved;
 IPv6 addresses are grouped by /64. Counters are fixed windows: a reader's starts
 at its first counted generation, and the instance's is the UTC day. The reader
-is counted first; if the instance then refuses, the reader's count is taken back.
-`ValkeyCounter` uses SearXNG's Valkey client (`SET NX EX`, `INCR`, `PTTL` in one
-transaction; keys prefixed `SearXNG_ai_overview_limit_` and holding HMACs);
+is counted first; if the instance then refuses, the hit is undone only if
+the reader's window still has its original expiry. `ValkeyCounter` compares
+the expiry and decrements in one script. It uses SearXNG's Valkey client
+(`SET NX EX`, `INCR`, `PTTL`, `PEXPIRETIME` in one transaction; keys prefixed `SearXNG_ai_overview_limit_` and holding HMACs);
 `MemoryCounter` is per worker and is also the fallback when Valkey fails.
 
 With limits on, `/suggest` requires a completed turn. A search token alone

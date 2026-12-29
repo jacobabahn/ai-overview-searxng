@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, replace
+from threading import BoundedSemaphore
 from typing import Optional
 
 from .cache import AnswerCache, CachedAnswer
@@ -83,7 +84,8 @@ class GenerationService:
             if config.answer_cache_entries
             else None
         )
-        # Suggestions started alongside an answer; one worker per admitted stream.
+        # Standalone and parallel suggestions share capacity, independent of answers.
+        self.suggestion_slots = BoundedSemaphore(config.max_concurrent)
         self.ahead = ThreadPoolExecutor(config.max_concurrent, thread_name_prefix="ai-suggest")
 
     def replay(
@@ -144,9 +146,8 @@ class GenerationService:
         current = question or state.query
         sources = state.sources
         if question:
-            self._admit(reader)
             yield Event("status", {"message": "Preparing follow-up…"})
-            plan = self._plan(Provider(quick, self.transport), state, question, deadline)
+            plan = self._plan(Provider(quick, self.transport), state, question, deadline, reader)
             remaining(deadline)
             if plan.query:
                 yield Event("status", {"message": "Searching for sources…"})
@@ -164,6 +165,10 @@ class GenerationService:
             return
         messages = self._messages(state, current, sources)
         _input_budget(messages, profile)
+        yield Event("status", {"message": "Writing overview…"})
+        output: list[str] = []
+        remaining(deadline)
+        stream = provider.stream(messages, state.session, deadline=deadline)
         if not question:
             self._admit(reader)
         ahead: Optional[Future[tuple[str, ...]]] = None
@@ -171,12 +176,16 @@ class GenerationService:
             suggest
             and profile.parallel_suggestions
             and len(state.turns) + 1 < self.config.max_turns
+            and self.suggestion_slots.acquire(blocking=False)
         ):
-            ahead = self.ahead.submit(self._suggest_ahead, quick, state, current, sources, deadline)
-        yield Event("status", {"message": "Writing overview…"})
-        output: list[str] = []
-        remaining(deadline)
-        stream = provider.stream(messages, state.session, deadline=deadline)
+            try:
+                ahead = self.ahead.submit(
+                    self._suggest_ahead, quick, state, current, sources, deadline
+                )
+            except RuntimeError:
+                self.suggestion_slots.release()
+            else:
+                ahead.add_done_callback(lambda _: self.suggestion_slots.release())
         try:
             for text in stream:
                 remaining(deadline)
@@ -230,6 +239,14 @@ class GenerationService:
         For a search not yet answered, and a profile that allows it, they come from
         the search and its snippets, so they can be written while the answer is.
         """
+        if not self.suggestion_slots.acquire(blocking=False):
+            return ()
+        try:
+            return self._suggest(state)
+        finally:
+            self.suggestion_slots.release()
+
+    def _suggest(self, state: Conversation) -> tuple[str, ...]:
         if len(state.turns) >= self.config.max_turns or self.config.max_turns < 2:
             return ()
         profile, state = self._pinned(state, background=True)
@@ -331,7 +348,7 @@ class GenerationService:
         )
 
     def _plan(
-        self, provider: Provider, state: Conversation, question: str, deadline: float
+        self, provider: Provider, state: Conversation, question: str, deadline: float, reader: str
     ) -> Plan:
         # Keep planning short, but preserve all questions and references to source titles.
         history = [
@@ -355,6 +372,7 @@ class GenerationService:
             max_tokens=provider.profile.planning_max_output_tokens,
             deadline=deadline,
         )
+        self._admit(reader)
         try:
             text = "".join(stream).strip()
         except OverviewError as error:
@@ -378,7 +396,7 @@ class GenerationService:
                     return Plan(None)
                 if isinstance(query, str) and 0 < len(query.strip()) <= 500:
                     return Plan(query.strip())
-        except (ValueError, IndexError):
+        except (ValueError, IndexError, RecursionError):
             pass
         return fallback
 
@@ -454,7 +472,7 @@ def _suggestions(text: str, asked: set[str]) -> tuple[str, ...]:
         if text.startswith("```"):
             text = text.split("\n", 1)[1].rsplit("```", 1)[0]
         value = json.loads(text)
-    except (ValueError, IndexError):
+    except (ValueError, IndexError, RecursionError):
         return ()
     questions = value.get("questions") if isinstance(value, dict) else None
     if not isinstance(questions, list):

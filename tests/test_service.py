@@ -971,8 +971,10 @@ def test_a_follow_up_counts_once_and_suggestions_ride_on_it() -> None:
     assert done.name == "done"
     assert service.suggest(service.signer.loads(done.data["token"])) == ("Next?",)
     with pytest.raises(OverviewError) as caught:
-        # Refused before planning, so the reader sees nothing begin.
-        next(iter(service.run(service.signer.loads(done.data["token"]), "And?", reader="r")))
+        # The status is free; refusal still precedes the planning request.
+        stream = service.run(service.signer.loads(done.data["token"]), "And?", reader="r")
+        assert next(stream).name == "status"
+        next(stream)
     assert caught.value.code == "rate_limited"
     assert len(transport.calls) == 4
 
@@ -986,3 +988,128 @@ def test_a_search_without_evidence_does_not_count() -> None:
         )
     assert list(service.run(cache_state(), None, reader="r"))[-1].name == "done"
     assert len(transport.calls) == 1
+
+
+def test_custom_go_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENCODE_GO_API_KEY", "fake")
+    service, _, transport = make_service(
+        ["answer"],
+        profiles={
+            "test": {
+                "backend": "opencode_go",
+                "model": "m",
+                "endpoint": "https://example.org/custom",
+            }
+        },
+    )
+    events = list(service.run(one_source_state(), None))
+    assert events[-1].name == "done"
+    assert len(transport.calls) == 1
+
+
+def test_deep_plan_falls_back() -> None:
+    service, queries, _ = make_service(["[" * 7000 + "]" * 7000, "answer"])
+    assert list(service.run(followup_state(), "next"))[-1].name == "done"
+    assert queries == ["initial? next"]
+
+
+def test_deep_suggestions_are_empty() -> None:
+    service, _, _ = make_service(["[" * 7000 + "]" * 7000])
+    assert service.suggest(followup_state()) == ()
+
+
+def test_busy_suggestions_are_not_cacheable(monkeypatch: pytest.MonkeyPatch) -> None:
+    service, _, _ = make_service([], chat_mode=True, max_concurrent=1)
+    app = make_app(service)
+    token = service.signer.dumps(followup_state())
+
+    def request() -> Any:
+        return app.test_client().post("/ai-overview/suggest", json={"token": token})
+
+    nested = []
+
+    def ask(*args: Any) -> tuple[str, ...]:
+        nested.append(request())
+        return ()
+
+    monkeypatch.setattr(service, "_ask_for_suggestions", ask)
+    request()
+    assert nested[0].json == {"questions": []}
+    assert nested[0].headers.get("Cache-Control") == "no-store"
+
+
+@pytest.mark.parametrize("limited_requests", [False, True])
+def test_suggestion_capacity_is_shared(
+    limited_requests: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport = AheadTransport()
+    service, state = ahead_service(transport)
+    if limited_requests:
+        service.limiter = Limiter(RateLimit(per_reader=2), "s" * 32)
+    started = threading.Event()
+    calls = []
+
+    def ask(*args: Any) -> tuple[str, ...]:
+        calls.append(1)
+        started.set()
+        transport.suggesting.wait(3)
+        return ("Next?",)
+
+    monkeypatch.setattr(service, "_ask_for_suggestions", ask)
+    with ThreadPoolExecutor(1) as pool:
+        standalone = pool.submit(service.suggest, followup_state())
+        try:
+            assert started.wait(2)
+            events = list(service.run(state, None, suggest=True))
+            assert [e.name for e in events][-1] == "done"
+            assert not events[-1].data.get("suggesting")
+            assert len(calls) == 1
+        finally:
+            transport.suggesting.set()
+        assert standalone.result() == ("Next?",)
+    assert service.suggest(followup_state()) == ("Next?",)
+
+
+@pytest.mark.parametrize("reason", ["budget", "key", "writing", "preparing"])
+def test_local_exit_keeps_reader_allowance(reason: str) -> None:
+    service, transport, _ = limited_service(["Answer"], per_reader=1)
+    original = service.config.profiles["test"]
+    if reason in {"writing", "preparing"}:
+        stream = cast(
+            Generator[Event, None, None],
+            service.run(followup_state(), "why")
+            if reason == "preparing"
+            else service.run(one_source_state(), None),
+        )
+        if reason == "writing":
+            assert next(stream).name == "sources"
+        assert next(stream).name == "status"
+        stream.close()
+    elif reason == "key":
+        service.config.profiles["test"] = replace(original, backend="openai", api_key="")
+        with pytest.raises(OverviewError, match="API key"):
+            list(service.run(one_source_state(), None))
+    else:
+        service.config.profiles["test"] = replace(original, max_input_bytes=1)
+        with pytest.raises(OverviewError, match="conversation is full"):
+            list(service.run(followup_state(), "why"))
+    assert not transport.calls
+    service.config.profiles["test"] = original
+    assert list(service.run(one_source_state(), None))[-1].name == "done"
+    assert len(transport.calls) == 1
+
+
+def test_malformed_origin_is_rejected() -> None:
+    service, _, transport = make_service([])
+    response = (
+        make_app(service)
+        .test_client()
+        .post(
+            "/ai-overview/stream",
+            json={"token": service.signer.dumps(one_source_state())},
+            headers={"Origin": "https://["},
+        )
+    )
+    assert response.status_code == 400
+    assert b"invalid_request" in response.data
+    assert not transport.calls

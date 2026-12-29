@@ -24,11 +24,12 @@ class Provider:
         p = self.profile
         if p.backend not in {"ollama", "local"} and not p.api_key:
             raise OverviewError("configuration", "The selected provider needs an API key.")
-        headers: dict[str, str] = {
-            "Content-Type": "application/json",
-            "User-Agent": USER_AGENT,
-            **p.headers,
-        }
+        # Canonicalize the names we set or remove; HTTP field names ignore case.
+        names = {name.lower(): name for name in ("Content-Type", "User-Agent", "Authorization")}
+        headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
+        for name, value in p.headers.items():
+            key = name.lower()
+            headers[names.get(key, key)] = value
         self.protocol.authorize(headers, p.api_key)
         if p.backend == "opencode_go":
             headers["x-opencode-session"] = session
@@ -44,6 +45,12 @@ class Provider:
         deadline: Optional[float] = None,
     ) -> Generator[str, None, None]:
         url, headers, body = self.request(messages, session, max_tokens)
+        # Validate and build eagerly, before the service charges for this request.
+        return self._stream(url, headers, body, deadline)
+
+    def _stream(
+        self, url: str, headers: dict[str, str], body: dict[str, Any], deadline: Optional[float]
+    ) -> Generator[str, None, None]:
         decode = self.protocol.decoder()
         byte_count = 0
         with self.transport.stream(url, headers, body, self.profile, deadline=deadline) as chunks:

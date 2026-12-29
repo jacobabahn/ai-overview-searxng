@@ -106,7 +106,9 @@ class Config:
             name = "AI_OVERVIEW_" + field_name.upper()
             if name in os.environ:
                 profile[field_name] = os.environ[name]
-        if "AI_OVERVIEW_API_KEY" in os.environ:
+        if "AI_OVERVIEW_API_KEY" in os.environ and (
+            profile["backend"] != "ollama" or os.environ["AI_OVERVIEW_API_KEY"]
+        ):
             profile["api_key_env"] = "AI_OVERVIEW_API_KEY"
         _env_ints(profile, ("max_output_tokens", "timeout_seconds", "read_timeout_seconds"))
         if "AI_OVERVIEW_OPTIONS" in os.environ:
@@ -184,7 +186,13 @@ class Config:
                 raise ValueError("The Anthropic backend requires the anthropic protocol")
             try:
                 url = urlsplit(values["endpoint"])
-                valid = url.scheme in {"http", "https"} and url.hostname and not url.username
+                valid = (
+                    url.scheme in {"http", "https"}
+                    and url.hostname
+                    and url.username is None
+                    and not url.netloc.endswith(":")
+                    and url.port != 0
+                )
             except ValueError:
                 # urlsplit's own message can quote the URL, credentials included.
                 valid = False
