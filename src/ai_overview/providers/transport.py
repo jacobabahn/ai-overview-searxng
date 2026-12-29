@@ -46,7 +46,7 @@ def error_detail(body: Iterable[bytes], limit: int = 4096) -> str:
         message = error.get("message") if isinstance(error, dict) else error
         if isinstance(message, str):
             return message[:300]
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         pass
     return " ".join(text.split())[:300] or "(no body)"
 
@@ -211,7 +211,7 @@ def read_catalog(chunks: Iterable[bytes]) -> dict[str, Any]:
             raise OverviewError("catalog", "The provider model list exceeded its size limit.")
     try:
         value = json.loads(data)
-    except (ValueError, UnicodeError):
+    except (ValueError, UnicodeError, RecursionError):
         raise OverviewError("catalog", "The provider returned an invalid model list.") from None
     if not isinstance(value, dict):
         raise OverviewError("catalog", "The provider returned an invalid model list.")

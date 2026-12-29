@@ -1003,3 +1003,14 @@ def test_custom_go_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     events = list(service.run(one_source_state(), None))
     assert events[-1].name == "done"
     assert len(transport.calls) == 1
+
+
+def test_deep_plan_falls_back() -> None:
+    service, queries, _ = make_service(["[" * 7000 + "]" * 7000, "answer"])
+    assert list(service.run(followup_state(), "next"))[-1].name == "done"
+    assert queries == ["initial? next"]
+
+
+def test_deep_suggestions_are_empty() -> None:
+    service, _, _ = make_service(["[" * 7000 + "]" * 7000])
+    assert service.suggest(followup_state()) == ()

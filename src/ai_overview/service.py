@@ -378,7 +378,7 @@ class GenerationService:
                     return Plan(None)
                 if isinstance(query, str) and 0 < len(query.strip()) <= 500:
                     return Plan(query.strip())
-        except (ValueError, IndexError):
+        except (ValueError, IndexError, RecursionError):
             pass
         return fallback
 
@@ -454,7 +454,7 @@ def _suggestions(text: str, asked: set[str]) -> tuple[str, ...]:
         if text.startswith("```"):
             text = text.split("\n", 1)[1].rsplit("```", 1)[0]
         value = json.loads(text)
-    except (ValueError, IndexError):
+    except (ValueError, IndexError, RecursionError):
         return ()
     questions = value.get("questions") if isinstance(value, dict) else None
     if not isinstance(questions, list):

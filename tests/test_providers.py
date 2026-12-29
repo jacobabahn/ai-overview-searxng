@@ -419,3 +419,16 @@ def test_mixed_case_credentials(backend: str) -> None:
     assert "old" not in headers.values()
     assert len(headers) == len({k.lower() for k in headers})
     assert ("Bearer real" in headers.values()) == (backend == "opencode_go")
+
+
+def test_deep_catalog_is_invalid() -> None:
+    from ai_overview.providers.transport import read_catalog
+
+    with pytest.raises(OverviewError, match="invalid model list"):
+        read_catalog([b"[" * 7000 + b"]" * 7000])
+
+
+def test_deep_error_detail_is_bounded() -> None:
+    from ai_overview.providers.transport import error_detail
+
+    assert error_detail([b"[" * 7000 + b"]" * 7000]) == "[" * 300
