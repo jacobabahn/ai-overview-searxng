@@ -129,8 +129,25 @@ class Responses(ProtocolAdapter):
         return Delta()
 
 
+def _validate_budget(settings: Any, key: str, minimum: int) -> None:
+    if not isinstance(settings, dict) or key not in settings:
+        return
+    value = settings[key]
+    if isinstance(value, str):
+        try:
+            value = int(value)
+        except ValueError:
+            pass
+    if type(value) is not int or value < minimum:
+        raise ValueError(f"{key} must be an integer of at least {minimum}")
+
+
 class Anthropic(ProtocolAdapter):
     name = "anthropic"
+
+    def validate_options(self, options: dict[str, Any]) -> None:
+        _validate_budget(options.get("thinking"), "budget_tokens", 0)
+
     options = frozenset({"temperature", "top_p", "thinking"})
     model_options = frozenset({"thinking"})
     go_suffix = "messages"
@@ -182,6 +199,11 @@ class Anthropic(ProtocolAdapter):
 
 class Gemini(ProtocolAdapter):
     name = "gemini"
+
+    def validate_options(self, options: dict[str, Any]) -> None:
+        # Gemini accepts -1 for dynamic thinking.
+        _validate_budget(options.get("thinkingConfig"), "thinkingBudget", -1)
+
     options = frozenset({"temperature", "topP", "thinkingConfig"})
 
     def authorize(self, headers: dict[str, str], api_key: str) -> None:

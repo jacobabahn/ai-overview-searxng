@@ -144,3 +144,23 @@ def test_answers_think_as_chosen_and_background_requests_think_least() -> None:
     # A different level is a different answer to cache.
     assert service.replay(state, None, "c") is not None
     assert service.replay(replace(state, thinking="low"), None, "c") is None
+
+
+@pytest.mark.parametrize(
+    "backend,section,key,value",
+    [
+        ("anthropic", "thinking", "budget_tokens", None),
+        ("anthropic", "thinking", "budget_tokens", -1),
+        ("gemini", "thinkingConfig", "thinkingBudget", "auto"),
+        ("gemini", "thinkingConfig", "thinkingBudget", True),
+        ("gemini", "thinkingConfig", "thinkingBudget", 1.5),
+    ],
+)
+def test_invalid_thinking_budget(backend: str, section: str, key: str, value: Any) -> None:
+    with pytest.raises(ValueError, match=key):
+        profile(backend, options={section: {"type": "enabled", key: value}})
+
+
+def test_valid_thinking_budgets() -> None:
+    profile("gemini", options={"thinkingConfig": {"thinkingBudget": -1}})
+    profile("anthropic", options={"thinking": {"type": "enabled", "budget_tokens": "1024"}})
