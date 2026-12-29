@@ -93,7 +93,7 @@ Unknown settings and wrong-typed values fail configuration. Top level:
 | `evidence_bytes` | 12,000 | Size budget for those results' snippets; at most 24,000. |
 | `max_turns` | 6 | Answers per conversation, including the first; at most 12. |
 | `token_ttl_seconds` | 1,800 | How long a results page can keep its conversation going before it asks for a new search. |
-| `max_concurrent` | 2 | Generations each SearXNG worker runs at once; chat-mode suggestion requests get the same number again. Further requests are told the summary is busy and retry. To limit how many each reader or the whole instance can ask for, use `rate_limit`. |
+| `max_concurrent` | 2 | Generations each SearXNG worker runs at once. Further answers get a busy response and retry. Standalone and parallel chat suggestions share a separate limit of the same size. Excess suggestions are skipped. To limit how many each reader or the whole instance can ask for, use `rate_limit`. |
 | `answer_cache_entries` | 256 | Completed first answers kept in each worker's memory, so reloading or repeating a search does not pay for a new generation. `0` disables the cache. Entries are scoped to one browser; Regenerate always asks the model again. |
 | `answer_cache_ttl_seconds` | 1,800 | How long a cached answer is reused. |
 | `rate_limit` | off | Limits on generations per reader and per instance; see [Request limits](#request-limits). |
