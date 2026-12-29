@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, replace
+from threading import BoundedSemaphore
 from typing import Optional
 
 from .cache import AnswerCache, CachedAnswer
@@ -83,7 +84,8 @@ class GenerationService:
             if config.answer_cache_entries
             else None
         )
-        # Suggestions started alongside an answer; one worker per admitted stream.
+        # Standalone and parallel suggestions share capacity, independent of answers.
+        self.suggestion_slots = BoundedSemaphore(config.max_concurrent)
         self.ahead = ThreadPoolExecutor(config.max_concurrent, thread_name_prefix="ai-suggest")
 
     def replay(
@@ -171,8 +173,16 @@ class GenerationService:
             suggest
             and profile.parallel_suggestions
             and len(state.turns) + 1 < self.config.max_turns
+            and self.suggestion_slots.acquire(blocking=False)
         ):
-            ahead = self.ahead.submit(self._suggest_ahead, quick, state, current, sources, deadline)
+            try:
+                ahead = self.ahead.submit(
+                    self._suggest_ahead, quick, state, current, sources, deadline
+                )
+            except RuntimeError:
+                self.suggestion_slots.release()
+            else:
+                ahead.add_done_callback(lambda _: self.suggestion_slots.release())
         yield Event("status", {"message": "Writing overview…"})
         output: list[str] = []
         remaining(deadline)
@@ -230,6 +240,14 @@ class GenerationService:
         For a search not yet answered, and a profile that allows it, they come from
         the search and its snippets, so they can be written while the answer is.
         """
+        if not self.suggestion_slots.acquire(blocking=False):
+            return ()
+        try:
+            return self._suggest(state)
+        finally:
+            self.suggestion_slots.release()
+
+    def _suggest(self, state: Conversation) -> tuple[str, ...]:
         if len(state.turns) >= self.config.max_turns or self.config.max_turns < 2:
             return ()
         profile, state = self._pinned(state, background=True)

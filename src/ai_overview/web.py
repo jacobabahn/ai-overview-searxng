@@ -44,8 +44,6 @@ def register(
         template_folder="templates",
     )
     slots = BoundedSemaphore(service.config.max_concurrent)
-    # Suggestions are optional extras with their own bound, so they never make an answer busy.
-    suggestion_slots = BoundedSemaphore(service.config.max_concurrent)
 
     @bp.post("/models")
     def models() -> Response:
@@ -85,10 +83,6 @@ def register(
                 raise OverviewError("invalid_request", "Follow-up suggestions are disabled.")
         except OverviewError as error:
             return _json_error(error)
-        if not suggestion_slots.acquire(blocking=False):
-            response = jsonify(questions=[])
-            response.headers["Cache-Control"] = "no-store"
-            return response
         try:
             questions = service.suggest(state)
         except OverviewError:
@@ -96,8 +90,6 @@ def register(
         except Exception as error:
             log.warning("Suggestions failed (%s)", type(error).__name__)
             questions = ()
-        finally:
-            suggestion_slots.release()
         response = jsonify(questions=list(questions))
         response.headers["Cache-Control"] = "no-store"
         return response

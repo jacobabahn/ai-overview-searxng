@@ -1034,3 +1034,35 @@ def test_busy_suggestions_are_not_cacheable(monkeypatch: pytest.MonkeyPatch) -> 
     request()
     assert nested[0].json == {"questions": []}
     assert nested[0].headers.get("Cache-Control") == "no-store"
+
+
+@pytest.mark.parametrize("limited_requests", [False, True])
+def test_suggestion_capacity_is_shared(
+    limited_requests: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport = AheadTransport()
+    service, state = ahead_service(transport)
+    if limited_requests:
+        service.limiter = Limiter(RateLimit(per_reader=2), "s" * 32)
+    started = threading.Event()
+    calls = []
+
+    def ask(*args: Any) -> tuple[str, ...]:
+        calls.append(1)
+        started.set()
+        transport.suggesting.wait(3)
+        return ("Next?",)
+
+    monkeypatch.setattr(service, "_ask_for_suggestions", ask)
+    with ThreadPoolExecutor(1) as pool:
+        standalone = pool.submit(service.suggest, followup_state())
+        try:
+            assert started.wait(2)
+            events = list(service.run(state, None, suggest=True))
+            assert [e.name for e in events][-1] == "done"
+            assert not events[-1].data.get("suggesting")
+            assert len(calls) == 1
+        finally:
+            transport.suggesting.set()
+        assert standalone.result() == ("Next?",)
+    assert service.suggest(followup_state()) == ("Next?",)
