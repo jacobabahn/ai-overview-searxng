@@ -106,7 +106,9 @@ class Config:
             name = "AI_OVERVIEW_" + field_name.upper()
             if name in os.environ:
                 profile[field_name] = os.environ[name]
-        if "AI_OVERVIEW_API_KEY" in os.environ:
+        if "AI_OVERVIEW_API_KEY" in os.environ and (
+            profile["backend"] != "ollama" or os.environ["AI_OVERVIEW_API_KEY"]
+        ):
             profile["api_key_env"] = "AI_OVERVIEW_API_KEY"
         _env_ints(profile, ("max_output_tokens", "timeout_seconds", "read_timeout_seconds"))
         if "AI_OVERVIEW_OPTIONS" in os.environ:

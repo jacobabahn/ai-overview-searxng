@@ -368,3 +368,10 @@ def test_invalid_endpoint_authority(host: str) -> None:
             }
         )
     assert "secret" not in str(error.value)
+
+
+def test_empty_compose_key_for_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_OVERVIEW_BACKEND", "ollama")
+    monkeypatch.setenv("AI_OVERVIEW_MODEL", "m")
+    monkeypatch.setenv("AI_OVERVIEW_API_KEY", "")
+    assert Config.load().warnings() == []
