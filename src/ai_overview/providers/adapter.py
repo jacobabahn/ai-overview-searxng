@@ -45,6 +45,12 @@ class Provider:
         deadline: Optional[float] = None,
     ) -> Generator[str, None, None]:
         url, headers, body = self.request(messages, session, max_tokens)
+        # Validate and build eagerly, before the service charges for this request.
+        return self._stream(url, headers, body, deadline)
+
+    def _stream(
+        self, url: str, headers: dict[str, str], body: dict[str, Any], deadline: Optional[float]
+    ) -> Generator[str, None, None]:
         decode = self.protocol.decoder()
         byte_count = 0
         with self.transport.stream(url, headers, body, self.profile, deadline=deadline) as chunks:

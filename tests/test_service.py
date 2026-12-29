@@ -971,8 +971,10 @@ def test_a_follow_up_counts_once_and_suggestions_ride_on_it() -> None:
     assert done.name == "done"
     assert service.suggest(service.signer.loads(done.data["token"])) == ("Next?",)
     with pytest.raises(OverviewError) as caught:
-        # Refused before planning, so the reader sees nothing begin.
-        next(iter(service.run(service.signer.loads(done.data["token"]), "And?", reader="r")))
+        # The status is free; refusal still precedes the planning request.
+        stream = service.run(service.signer.loads(done.data["token"]), "And?", reader="r")
+        assert next(stream).name == "status"
+        next(stream)
     assert caught.value.code == "rate_limited"
     assert len(transport.calls) == 4
 
@@ -1066,3 +1068,32 @@ def test_suggestion_capacity_is_shared(
             transport.suggesting.set()
         assert standalone.result() == ("Next?",)
     assert service.suggest(followup_state()) == ("Next?",)
+
+
+@pytest.mark.parametrize("reason", ["budget", "key", "writing", "preparing"])
+def test_local_exit_keeps_reader_allowance(reason: str) -> None:
+    service, transport, _ = limited_service(["Answer"], per_reader=1)
+    original = service.config.profiles["test"]
+    if reason in {"writing", "preparing"}:
+        stream = cast(
+            Generator[Event, None, None],
+            service.run(followup_state(), "why")
+            if reason == "preparing"
+            else service.run(one_source_state(), None),
+        )
+        if reason == "writing":
+            assert next(stream).name == "sources"
+        assert next(stream).name == "status"
+        stream.close()
+    elif reason == "key":
+        service.config.profiles["test"] = replace(original, backend="openai", api_key="")
+        with pytest.raises(OverviewError, match="API key"):
+            list(service.run(one_source_state(), None))
+    else:
+        service.config.profiles["test"] = replace(original, max_input_bytes=1)
+        with pytest.raises(OverviewError, match="conversation is full"):
+            list(service.run(followup_state(), "why"))
+    assert not transport.calls
+    service.config.profiles["test"] = original
+    assert list(service.run(one_source_state(), None))[-1].name == "done"
+    assert len(transport.calls) == 1

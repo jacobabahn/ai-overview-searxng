@@ -146,9 +146,8 @@ class GenerationService:
         current = question or state.query
         sources = state.sources
         if question:
-            self._admit(reader)
             yield Event("status", {"message": "Preparing follow-up…"})
-            plan = self._plan(Provider(quick, self.transport), state, question, deadline)
+            plan = self._plan(Provider(quick, self.transport), state, question, deadline, reader)
             remaining(deadline)
             if plan.query:
                 yield Event("status", {"message": "Searching for sources…"})
@@ -166,6 +165,10 @@ class GenerationService:
             return
         messages = self._messages(state, current, sources)
         _input_budget(messages, profile)
+        yield Event("status", {"message": "Writing overview…"})
+        output: list[str] = []
+        remaining(deadline)
+        stream = provider.stream(messages, state.session, deadline=deadline)
         if not question:
             self._admit(reader)
         ahead: Optional[Future[tuple[str, ...]]] = None
@@ -183,10 +186,6 @@ class GenerationService:
                 self.suggestion_slots.release()
             else:
                 ahead.add_done_callback(lambda _: self.suggestion_slots.release())
-        yield Event("status", {"message": "Writing overview…"})
-        output: list[str] = []
-        remaining(deadline)
-        stream = provider.stream(messages, state.session, deadline=deadline)
         try:
             for text in stream:
                 remaining(deadline)
@@ -349,7 +348,7 @@ class GenerationService:
         )
 
     def _plan(
-        self, provider: Provider, state: Conversation, question: str, deadline: float
+        self, provider: Provider, state: Conversation, question: str, deadline: float, reader: str
     ) -> Plan:
         # Keep planning short, but preserve all questions and references to source titles.
         history = [
@@ -373,6 +372,7 @@ class GenerationService:
             max_tokens=provider.profile.planning_max_output_tokens,
             deadline=deadline,
         )
+        self._admit(reader)
         try:
             text = "".join(stream).strip()
         except OverviewError as error:
