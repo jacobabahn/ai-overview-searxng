@@ -344,7 +344,10 @@ class GenerationService:
         ]
         messages = [
             Message("system", PLAN_PROMPT),
-            Message("user", json.dumps({"history": history, "follow_up": question})),
+            # The model reads this JSON as text; Unicode escapes spend extra input tokens.
+            Message(
+                "user", json.dumps({"history": history, "follow_up": question}, ensure_ascii=False)
+            ),
         ]
         _input_budget(messages, provider.profile)
         remaining(deadline)

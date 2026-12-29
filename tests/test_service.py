@@ -92,6 +92,29 @@ def test_followup_search_and_per_turn_citations() -> None:
     assert len(transport.calls) == 3
 
 
+def test_planning_keeps_unicode_text_and_json_escaping() -> None:
+    service, _, transport = make_service(["朝は青い。 [1]", '{"query":null}', "夕方は赤い。"])
+    question = '空はなぜ"青い"？'
+    sources = (Source(1, "https://example.org", "空の色", "散乱"),)
+    state = initial_state(question, sources, "test")
+    first = list(service.run(state, None))
+    follow_up = "夕方は？\n🌇"
+    list(service.run(service.signer.loads(first[-1].data["token"]), follow_up))
+
+    prompt = transport.calls[1]["messages"][1]["content"]
+    assert "夕方は？" in prompt and "🌇" in prompt
+    assert json.loads(prompt) == {
+        "history": [
+            {
+                "question": question,
+                "answer": "朝は青い。 [1]",
+                "sources": [{"id": 1, "title": "空の色"}],
+            }
+        ],
+        "follow_up": follow_up,
+    }
+
+
 def test_followup_reuses_evidence() -> None:
     service, queries, _ = make_service(["First [1]", '{"query":null}', "Simpler [1]"])
     state = one_source_state("initial?", url="https://example.com")
