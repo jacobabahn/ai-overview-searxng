@@ -408,3 +408,14 @@ def test_rejected_request_logs_provider_reason(caplog: pytest.LogCaptureFixture)
     assert caught.value.code == "provider_error"
     assert "Model is unavailable." not in caught.value.message
     assert "HTTP 400: Model is unavailable." in caplog.text
+
+
+@pytest.mark.parametrize("backend", ["anthropic", "gemini", "opencode_go"])
+def test_mixed_case_credentials(backend: str) -> None:
+    p = replace(
+        profile(backend), api_key="real", headers={"authorization": "old", "USER-AGENT": "custom"}
+    )
+    _, headers, _ = Provider(p, RecordingTransport(b"")).request([], "session")
+    assert "old" not in headers.values()
+    assert len(headers) == len({k.lower() for k in headers})
+    assert ("Bearer real" in headers.values()) == (backend == "opencode_go")

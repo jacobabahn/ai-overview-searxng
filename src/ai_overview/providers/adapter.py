@@ -24,11 +24,12 @@ class Provider:
         p = self.profile
         if p.backend not in {"ollama", "local"} and not p.api_key:
             raise OverviewError("configuration", "The selected provider needs an API key.")
-        headers: dict[str, str] = {
-            "Content-Type": "application/json",
-            "User-Agent": USER_AGENT,
-            **p.headers,
-        }
+        # Canonicalize the names we set or remove; HTTP field names ignore case.
+        names = {name.lower(): name for name in ("Content-Type", "User-Agent", "Authorization")}
+        headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT}
+        for name, value in p.headers.items():
+            key = name.lower()
+            headers[names.get(key, key)] = value
         self.protocol.authorize(headers, p.api_key)
         if p.backend == "opencode_go":
             headers["x-opencode-session"] = session
