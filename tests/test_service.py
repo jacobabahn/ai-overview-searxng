@@ -1097,3 +1097,19 @@ def test_local_exit_keeps_reader_allowance(reason: str) -> None:
     service.config.profiles["test"] = original
     assert list(service.run(one_source_state(), None))[-1].name == "done"
     assert len(transport.calls) == 1
+
+
+def test_malformed_origin_is_rejected() -> None:
+    service, _, transport = make_service([])
+    response = (
+        make_app(service)
+        .test_client()
+        .post(
+            "/ai-overview/stream",
+            json={"token": service.signer.dumps(one_source_state())},
+            headers={"Origin": "https://["},
+        )
+    )
+    assert response.status_code == 400
+    assert b"invalid_request" in response.data
+    assert not transport.calls

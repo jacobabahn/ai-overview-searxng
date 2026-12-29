@@ -256,7 +256,13 @@ def _same_origin() -> None:
     if request.headers.get("Sec-Fetch-Site") == "cross-site":
         raise OverviewError("invalid_request", "Use the overview from your search page.")
     origin = request.headers.get("Origin")
-    expected = urlsplit(request.host_url)
-    actual = urlsplit(origin) if origin else None
-    if actual and (actual.scheme, actual.netloc) != (expected.scheme, expected.netloc):
-        raise OverviewError("invalid_request", "Use the overview from your search page.")
+    if not origin:
+        return
+    try:
+        expected = urlsplit(request.host_url)
+        actual = urlsplit(origin)
+        if (actual.scheme, actual.netloc) == (expected.scheme, expected.netloc):
+            return
+    except ValueError:
+        pass
+    raise OverviewError("invalid_request", "Use the overview from your search page.")
