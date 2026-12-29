@@ -97,7 +97,9 @@ def selected_profile(profile: Profile, state: Conversation) -> Profile:
         return profile
     protocol = state.protocol or profile.protocol
     endpoint = profile.endpoint
-    if profile.backend == "opencode_go":
+    if profile.backend == "opencode_go" and (
+        protocol != profile.protocol or any(endpoint.endswith("/" + s) for s in SUFFIXES.values())
+    ):
         endpoint = go_endpoint(endpoint, protocol)
     adapter = PROTOCOLS[protocol]
     same_model = state.model == profile.model and protocol == profile.protocol

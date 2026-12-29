@@ -3,6 +3,7 @@ from dataclasses import replace
 import pytest
 
 from ai_overview.config import Config, Profile
+from ai_overview.errors import OverviewError
 from ai_overview.routing import model_protocol, selected_profile
 from ai_overview.state import initial_state
 
@@ -56,6 +57,23 @@ def test_initial_and_selected_go_models_share_endpoint_rules(protocol: str, suff
     assert selected.endpoint == configured.endpoint == f"https://opencode.ai/zen/go/v1/{suffix}"
     custom = replace(profile(), endpoint="https://proxy.example/go/chat/completions")
     assert selected_profile(custom, state).endpoint == f"https://proxy.example/go/{suffix}"
+
+
+def test_pinned_go_protocol_corrects_a_mismatched_standard_endpoint() -> None:
+    p = replace(
+        profile(), protocol="anthropic", endpoint="https://opencode.ai/zen/go/v1/chat/completions"
+    )
+    pinned = replace(initial_state("q?", (), "go"), model=p.model, protocol=p.protocol)
+    assert selected_profile(p, pinned).endpoint == "https://opencode.ai/zen/go/v1/messages"
+
+
+def test_custom_go_endpoint_requires_the_configured_protocol() -> None:
+    p = replace(profile(), endpoint="https://proxy.example/custom")
+    pinned = replace(initial_state("q?", (), "go"), model=p.model, protocol=p.protocol)
+    assert selected_profile(p, pinned).endpoint == p.endpoint
+    with pytest.raises(OverviewError, match="Configure a standard Go API endpoint") as error:
+        selected_profile(p, replace(pinned, model="minimax-m3", protocol="anthropic"))
+    assert error.value.code == "configuration"
 
 
 def test_routing_prefers_operator_overrides_and_sends_unknown_models_to_messages() -> None:

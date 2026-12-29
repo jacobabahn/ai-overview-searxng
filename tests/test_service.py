@@ -986,3 +986,20 @@ def test_a_search_without_evidence_does_not_count() -> None:
         )
     assert list(service.run(cache_state(), None, reader="r"))[-1].name == "done"
     assert len(transport.calls) == 1
+
+
+def test_custom_go_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENCODE_GO_API_KEY", "fake")
+    service, _, transport = make_service(
+        ["answer"],
+        profiles={
+            "test": {
+                "backend": "opencode_go",
+                "model": "m",
+                "endpoint": "https://example.org/custom",
+            }
+        },
+    )
+    events = list(service.run(one_source_state(), None))
+    assert events[-1].name == "done"
+    assert len(transport.calls) == 1
