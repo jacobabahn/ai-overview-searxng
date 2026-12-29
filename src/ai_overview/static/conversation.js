@@ -67,6 +67,7 @@ export class Conversation {
   #canFollowUp = false;
   #failed = false;
   #question;
+  #fresh = false;
   #wantsSuggestions;
   // Next questions the server sends with the latest answer, if any: a promise, as
   // they may follow the answer on its stream; `#suggesting` stops that stream.
@@ -262,7 +263,7 @@ export class Conversation {
 
   retry() {
     if (!this.#failed) return Promise.resolve();
-    return this.run(this.#question);
+    return this.#exclusive("streaming", operation => this.#generate(this.#question, operation, this.#fresh));
   }
 
   // `fresh` bypasses the server's answer cache and replaces its entry.
@@ -285,6 +286,7 @@ export class Conversation {
     const signal = operation.controller.signal;
     operation.phase = "streaming";
     this.#question = question;
+    this.#fresh = fresh;
     this.#failed = false;
     this.#dropSuggestions();
     this.#askedAhead = Boolean(this.#endpoints.suggest && this.#wantsSuggestions());

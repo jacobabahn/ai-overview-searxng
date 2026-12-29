@@ -403,3 +403,17 @@ test("a remembered thinking level is selected, or dropped when the model no long
   calls.find(call => call.url === "/stream").resolve(done("first-continuation"));
   await run;
 });
+
+
+test("Retry keeps a failed Regenerate fresh", async () => {
+  const {conversation: c, calls} = harness({picker: false, client: "browser"});
+  let work = c.run(); calls[0].resolve(done("first")); await work;
+  work = c.restart(undefined, {fresh: true});
+  calls[1].resolve(sse(["error", {message: "Failed"}])); await work;
+  work = c.retry();
+  assert.equal(calls[2].body.fresh, true);
+  calls[2].resolve(done("new")); await work;
+  work = c.run("Why?");
+  assert.equal(calls[3].body.fresh, undefined);
+  calls[3].resolve(done("next")); await work;
+});
