@@ -65,6 +65,8 @@ export class Conversation {
   #notify;
   #active = null;
   #canFollowUp = false;
+  // A failed follow-up retains its continuation, but has no answer to suggest from.
+  #latestComplete = false;
   #failed = false;
   #question;
   #fresh = false;
@@ -152,17 +154,17 @@ export class Conversation {
 
   // Optional next questions for the latest completed answer; failures yield none.
   async suggest({signal} = {}) {
-    if (!this.#endpoints.suggest || !this.#canFollowUp || this.#active) return [];
+    if (!this.#endpoints.suggest || !this.#latestComplete || !this.#canFollowUp || this.#active) return [];
     const token = this.#token;
     if (this.#suggested) {
       const sent = await this.#suggested;
-      if (token !== this.#token || this.#active) return [];
+      if (token !== this.#token || !this.#latestComplete || this.#active) return [];
       // None sent (or none usable): ask for them as usual.
       if (sent.length) return sent;
     }
     const asked = await this.#requestSuggestions(token, signal);
     // A newer answer or restart makes these stale.
-    return token !== this.#token || this.#active ? [] : asked;
+    return token !== this.#token || !this.#latestComplete || this.#active ? [] : asked;
   }
 
   // Starts suggestions while a search's first answer is still being written, unless
@@ -285,6 +287,7 @@ export class Conversation {
   async #generate(question, operation, fresh = false) {
     const signal = operation.controller.signal;
     operation.phase = "streaming";
+    this.#latestComplete = false;
     this.#question = question;
     this.#fresh = fresh;
     this.#failed = false;
@@ -362,6 +365,7 @@ export class Conversation {
           await waitForRetry(delay, signal);
         }
       }
+      this.#latestComplete = true;
       this.#emit("turn_done");
     } catch (error) {
       // A reached request limit is a notice, not a failure: there is nothing to retry.

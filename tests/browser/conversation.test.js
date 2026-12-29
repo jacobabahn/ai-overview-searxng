@@ -417,3 +417,24 @@ test("Retry keeps a failed Regenerate fresh", async () => {
   assert.equal(calls[3].body.fresh, undefined);
   calls[3].resolve(done("next")); await work;
 });
+
+
+for (const code of ["rate_limited", "provider_error"]) {
+  test(`a failed follow-up (${code}) doesn't suggest from the previous answer`, async () => {
+    const {conversation: c, calls} = harness({wantsSuggestions: () => false});
+    let work = c.run(); calls[0].resolve(done("first")); await work;
+    work = c.run("Why?");
+    calls[1].resolve(sse(["error", {code, message: "Failed"}])); await work;
+    assert.equal(c.state.canFollowUp, true);
+    const pending = c.suggest();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(await pending, []);
+    work = c.run("How?");
+    assert.equal(calls[2].body.token, "first");
+    calls[2].resolve(done("second")); await work;
+    const suggestions = c.suggest();
+    assert.equal(calls[3].body.token, "second");
+    calls[3].resolve(json({questions: ["Next?"]}));
+    assert.deepEqual(await suggestions, ["Next?"]);
+  });
+}
