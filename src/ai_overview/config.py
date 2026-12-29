@@ -184,7 +184,13 @@ class Config:
                 raise ValueError("The Anthropic backend requires the anthropic protocol")
             try:
                 url = urlsplit(values["endpoint"])
-                valid = url.scheme in {"http", "https"} and url.hostname and not url.username
+                valid = (
+                    url.scheme in {"http", "https"}
+                    and url.hostname
+                    and url.username is None
+                    and not url.netloc.endswith(":")
+                    and url.port != 0
+                )
             except ValueError:
                 # urlsplit's own message can quote the URL, credentials included.
                 valid = False

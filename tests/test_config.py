@@ -344,3 +344,27 @@ def test_key_warning_does_not_quote_a_secret_used_as_variable_name() -> None:
     assert config.warnings() == [
         "Profile main has no API key: its api_key_env variable is unset or empty"
     ]
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        ":secret@example.org",
+        "@example.org",
+        "example.org:bad",
+        "example.org:90000",
+        "example.org:0",
+        "example.org:",
+    ],
+)
+def test_invalid_endpoint_authority(host: str) -> None:
+    with pytest.raises(ValueError, match="endpoint") as error:
+        Config.from_dict(
+            {
+                "default_profile": "p",
+                "profiles": {
+                    "p": {"backend": "local", "model": "m", "endpoint": f"https://{host}/chat"}
+                },
+            }
+        )
+    assert "secret" not in str(error.value)
