@@ -163,25 +163,29 @@ class FakeValkey:
     def pttl(self, key: str) -> None:
         self.queued.append(lambda: self.data[key][1] - self.now)
 
+    def execute_command(self, command: str, key: str) -> None:
+        assert command == "PEXPIRETIME"
+        self.queued.append(lambda: self.data[key][1])
+
     def execute(self) -> list[Any]:
         return [step() for step in self.queued]
 
-    def eval(self, script: str, keys: int, key: str) -> None:
-        assert "EXISTS" in script and keys == 1
-        if key in self.data:
+    def eval(self, script: str, keys: int, key: str, expiry: int) -> None:
+        assert "PEXPIRETIME" in script and keys == 1
+        if key in self.data and self.data[key][1] == expiry:
             self.data[key][0] -= 1
 
 
 def test_valkey_counters_expire_with_their_window() -> None:
     client = FakeValkey()
     counter = ValkeyCounter(client)
-    assert counter.hit("reader:x", 3600) == (1, 3600.0)
+    assert counter.hit("reader:x", 3600) == (1, 3600.0, 3600000)
     client.now += 1000
-    assert counter.hit("reader:x", 3600) == (2, 3599.0)
+    assert counter.hit("reader:x", 3600) == (2, 3599.0, 3600000)
     assert client.commands[0] == ("set", KEY_PREFIX + "reader:x", 0, 3600, True)
-    counter.undo("reader:x")
+    counter.undo("reader:x", 3600000)
     assert client.data[KEY_PREFIX + "reader:x"][0] == 1
-    counter.undo("reader:gone")
+    counter.undo("reader:gone", 3600000)
     assert KEY_PREFIX + "reader:gone" not in client.data
 
 
@@ -225,13 +229,45 @@ def test_suggestion_attempts_are_shared_and_survive_a_store_failure(
 
 def test_a_failing_store_falls_back_to_memory(caplog: pytest.LogCaptureFixture) -> None:
     class Down:
-        def hit(self, key: str, ttl_seconds: int) -> tuple[int, float]:
+        def hit(self, key: str, ttl_seconds: int) -> tuple[int, float, float]:
             raise ConnectionError("refused")
 
-        def undo(self, key: str) -> None:
+        def undo(self, key: str, expiry: float) -> None:
             raise ConnectionError("refused")
 
     limits = Limiter(RateLimit(per_reader=1), SECRET, Down(), now=lambda: EVENING)
     limits.admit("alice")
     assert "You’ve reached" in refused(limits, "alice")
     assert "Request limit store failed (ConnectionError); counting in memory" in caplog.text
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_late_rollback_preserves_new_window(shared: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock()
+    client = FakeValkey()
+    counter = ValkeyCounter(client) if shared else MemoryCounter(clock)
+    limits = Limiter(
+        RateLimit(per_reader=1, window_seconds=10, instance_per_day=1),
+        SECRET,
+        counter,
+        now=lambda: EVENING,
+    )
+    limits.admit("alice")
+    original = counter.hit
+    reader_key = ""
+
+    def hit(key: str, ttl_seconds: int) -> Any:
+        nonlocal reader_key
+        if key.startswith("reader:"):
+            reader_key = key
+        else:
+            # Another worker admits this reader after expiry, before the refusal.
+            clock.now += 11
+            client.now += 11000
+            client.data.pop(KEY_PREFIX + reader_key, None)
+            original(reader_key, 10)
+        return original(key, ttl_seconds)
+
+    monkeypatch.setattr(counter, "hit", hit)
+    assert "this instance" in refused(limits, "bob")
+    assert original(reader_key, 10)[0] == 2

@@ -33,7 +33,14 @@ READER_COOKIE_SECONDS = 365 * 24 * 3600
 _READER_ID = re.compile(r"[0-9a-f]{32}")
 # SearXNG's own Valkey keys share this prefix, so its purge drops these too.
 KEY_PREFIX = "SearXNG_ai_overview_limit_"
-_UNDO = "if redis.call('EXISTS', KEYS[1]) == 1 then return redis.call('DECR', KEYS[1]) end return 0"
+# Counters have fixed expiries. Check the original window atomically without
+# changing the integer values shared with already running workers.
+_UNDO = """
+if tonumber(ARGV[1]) > 0 and redis.call('PEXPIRETIME', KEYS[1]) == tonumber(ARGV[1]) then
+    return redis.call('DECR', KEYS[1])
+end
+return 0
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,14 +57,14 @@ class RateLimit:
 
 
 class Counter(Protocol):
-    def hit(self, key: str, ttl_seconds: int) -> tuple[int, float]:
+    def hit(self, key: str, ttl_seconds: int) -> tuple[int, float, float]:
         """Add one to `key`, starting it with `ttl_seconds` to live if new.
 
-        Returns the new count and the seconds until the key resets.
+        Returns the count, seconds to reset and fixed expiry identifying this window.
         """
         ...
 
-    def undo(self, key: str) -> None:
+    def undo(self, key: str, expiry: float) -> None:
         """Take back one hit on `key`."""
         ...
 
@@ -71,7 +78,7 @@ class MemoryCounter:
         self._lock = Lock()
         self._next_sweep = 0.0
 
-    def hit(self, key: str, ttl_seconds: int) -> tuple[int, float]:
+    def hit(self, key: str, ttl_seconds: int) -> tuple[int, float, float]:
         now = self._clock()
         with self._lock:
             if now >= self._next_sweep:
@@ -82,12 +89,12 @@ class MemoryCounter:
             if item is None or item[1] <= now:
                 item = self._items[key] = [0, now + ttl_seconds]
             item[0] += 1
-            return int(item[0]), item[1] - now
+            return int(item[0]), item[1] - now, item[1]
 
-    def undo(self, key: str) -> None:
+    def undo(self, key: str, expiry: float) -> None:
         with self._lock:
             item = self._items.get(key)
-            if item and item[0] > 0:
+            if item and item[1] == expiry and item[0] > 0:
                 item[0] -= 1
 
 
@@ -97,19 +104,20 @@ class ValkeyCounter:
     def __init__(self, client: Any) -> None:
         self.client = client
 
-    def hit(self, key: str, ttl_seconds: int) -> tuple[int, float]:
+    def hit(self, key: str, ttl_seconds: int) -> tuple[int, float, float]:
         pipe = self.client.pipeline(transaction=True)
         # Creating the key with its expiry in one command means a crash between
         # commands can never leave a counter that lives forever.
         pipe.set(KEY_PREFIX + key, 0, ex=ttl_seconds, nx=True)
         pipe.incr(KEY_PREFIX + key)
         pipe.pttl(KEY_PREFIX + key)
-        _, count, pttl = pipe.execute()
-        return int(count), max(0, int(pttl)) / 1000
+        pipe.execute_command("PEXPIRETIME", KEY_PREFIX + key)
+        _, count, pttl, expiry = pipe.execute()
+        return int(count), max(0, int(pttl)) / 1000, int(expiry)
 
-    def undo(self, key: str) -> None:
+    def undo(self, key: str, expiry: float) -> None:
         # DECR on a key that just expired would recreate it without an expiry.
-        self.client.eval(_UNDO, 1, KEY_PREFIX + key)
+        self.client.eval(_UNDO, 1, KEY_PREFIX + key, int(expiry))
 
 
 class Limiter:
@@ -153,11 +161,11 @@ class Limiter:
 
     def admit(self, reader: str) -> None:
         """Count one generation for `reader`, or raise `rate_limited` at a limit."""
-        counted: Optional[tuple[Counter, str]] = None
+        counted: Optional[tuple[Counter, str, float]] = None
         if self.limits.per_reader:
             key = "reader:" + self._digest(reader)
-            counter, count, reset = self._hit(key, self.limits.window_seconds)
-            counted = (counter, key)
+            counter, count, reset, expiry = self._hit(key, self.limits.window_seconds)
+            counted = (counter, key, expiry)
             if count > self.limits.per_reader:
                 raise OverviewError(
                     "rate_limited",
@@ -167,7 +175,7 @@ class Limiter:
             today = datetime.fromtimestamp(self._now(), UTC)
             midnight = datetime.combine(today.date() + timedelta(days=1), datetime.min.time(), UTC)
             ttl = max(1, math.ceil((midnight - today).total_seconds()))
-            _, count, reset = self._hit(f"instance:{today.date().isoformat()}", ttl)
+            _, count, reset, _ = self._hit(f"instance:{today.date().isoformat()}", ttl)
             if count > self.limits.instance_per_day:
                 # A turn the instance refused is not the reader's to pay for.
                 if counted:
@@ -180,20 +188,20 @@ class Limiter:
     def allow_suggestions(self, turn: str, ttl: int) -> bool:
         """Allow one standalone request and one retry, including failed attempts."""
         key = "suggest:" + self._digest(turn)
-        counter, count, _ = self._hit(key, ttl)
+        counter, count, _, _ = self._hit(key, ttl)
         if count > SUGGESTION_ATTEMPTS:
             return False
         # Remember shared admissions locally too: an outage must not give this
         # worker a second allowance for the same turn.
         if not isinstance(counter, MemoryCounter):
-            count, _ = self._fallback.hit(key, ttl)
+            count, _, _ = self._fallback.hit(key, ttl)
         return count <= SUGGESTION_ATTEMPTS
 
     def _digest(self, reader: str) -> str:
         # Addresses and cookie IDs are stored only as keyed hashes.
         return hmac.new(self._key, reader.encode(), hashlib.sha256).hexdigest()[:32]
 
-    def _hit(self, key: str, ttl: int) -> tuple[Counter, int, float]:
+    def _hit(self, key: str, ttl: int) -> tuple[Counter, int, float, float]:
         try:
             return self.counter, *self.counter.hit(key, ttl)
         except Exception as error:
@@ -203,9 +211,9 @@ class Limiter:
             return self._fallback, *self._fallback.hit(key, ttl)
 
 
-def _undo(counter: Counter, key: str) -> None:
+def _undo(counter: Counter, key: str, expiry: float) -> None:
     try:
-        counter.undo(key)
+        counter.undo(key, expiry)
     except Exception as error:
         log.warning("Request limit store failed (%s)", type(error).__name__)
 
