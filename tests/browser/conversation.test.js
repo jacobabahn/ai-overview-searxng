@@ -35,6 +35,36 @@ async function nextCall(calls, count) {
   return calls[count - 1];
 }
 
+test("buffered text renders once per read, before status changes and stream errors", async () => {
+  const {conversation: c, calls, events} = harness(false);
+  let stream;
+  const body = new ReadableStream({start(controller) { stream = controller; }});
+  const work = c.run();
+  calls[0].resolve(new Response(body, {headers: {"Content-Type": "text/event-stream"}}));
+  const send = text => stream.enqueue(new TextEncoder().encode(text));
+  const delta = text => `event: text_delta\ndata: ${JSON.stringify({text})}\n\n`;
+  const received = () => events.map(e => e.event)
+    .filter(e => ["text_delta", "status", "turn_error"].includes(e.name))
+    .map(e => e.data.text ?? e.data.message);
+  send(delta("The ") + delta("sky") + "event: text_delta\nda");
+  await tick();
+  assert.deepEqual(received(), ["The sky"]);
+  send('ta: {"text":" is"}\n\nevent: status\ndata: {"message":"Writing"}\n\n' +
+    delta(" blue") + delta(".") + "event: error\ndata: {\"message\":\"Interrupted\"}\n\n");
+  await work;
+  assert.deepEqual(received(), ["The sky", " is", "Writing", " blue.", "Interrupted"]);
+});
+
+test("a malformed event keeps earlier text from the same read", async () => {
+  const {conversation: c, calls, events} = harness(false);
+  const work = c.run();
+  calls[0].resolve(new Response('event: text_delta\ndata: {"text":"Partial"}\n\nevent: text_delta\ndata: {\n\n',
+    {headers: {"Content-Type": "text/event-stream"}}));
+  await work;
+  assert.equal(events.find(e => e.event.name === "text_delta").event.data.text, "Partial");
+  assert.equal(c.state.canRetry, true);
+});
+
 test("model selection reserves the conversation against Retry and other actions", async () => {
   const {conversation: c, calls, events} = harness();
   const first = c.run();
