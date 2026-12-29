@@ -164,3 +164,10 @@ def test_invalid_thinking_budget(backend: str, section: str, key: str, value: An
 def test_valid_thinking_budgets() -> None:
     profile("gemini", options={"thinkingConfig": {"thinkingBudget": -1}})
     profile("anthropic", options={"thinking": {"type": "enabled", "budget_tokens": "1024"}})
+
+
+def test_chat_off_clears_effort() -> None:
+    p = profile(options={"reasoning_effort": "high"})
+    assert "reasoning_effort" not in quickest(p).options
+    assert with_thinking(p, "off").options == {"thinking": {"type": "disabled"}}
+    assert p.options["reasoning_effort"] == "high"

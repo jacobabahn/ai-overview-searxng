@@ -52,7 +52,10 @@ def with_thinking(profile: Profile, level: Optional[str]) -> Profile:
     """The profile with a chosen level applied; an unknown or absent level changes nothing."""
     if level is None or level not in levels(profile):
         return profile
-    return replace(profile, options={**profile.options, **options(profile.protocol, level)})
+    settings = {**profile.options, **options(profile.protocol, level)}
+    if profile.protocol == "chat" and level == "off":
+        settings.pop("reasoning_effort", None)
+    return replace(profile, options=settings)
 
 
 def quickest(profile: Profile) -> Profile:
