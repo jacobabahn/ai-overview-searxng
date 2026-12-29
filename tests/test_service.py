@@ -1014,3 +1014,23 @@ def test_deep_plan_falls_back() -> None:
 def test_deep_suggestions_are_empty() -> None:
     service, _, _ = make_service(["[" * 7000 + "]" * 7000])
     assert service.suggest(followup_state()) == ()
+
+
+def test_busy_suggestions_are_not_cacheable(monkeypatch: pytest.MonkeyPatch) -> None:
+    service, _, _ = make_service([], chat_mode=True, max_concurrent=1)
+    app = make_app(service)
+    token = service.signer.dumps(followup_state())
+
+    def request() -> Any:
+        return app.test_client().post("/ai-overview/suggest", json={"token": token})
+
+    nested = []
+
+    def ask(*args: Any) -> tuple[str, ...]:
+        nested.append(request())
+        return ()
+
+    monkeypatch.setattr(service, "_ask_for_suggestions", ask)
+    request()
+    assert nested[0].json == {"questions": []}
+    assert nested[0].headers.get("Cache-Control") == "no-store"

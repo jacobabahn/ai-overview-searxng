@@ -86,7 +86,9 @@ def register(
         except OverviewError as error:
             return _json_error(error)
         if not suggestion_slots.acquire(blocking=False):
-            return jsonify(questions=[])
+            response = jsonify(questions=[])
+            response.headers["Cache-Control"] = "no-store"
+            return response
         try:
             questions = service.suggest(state)
         except OverviewError:
